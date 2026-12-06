@@ -8,6 +8,8 @@ Everything runs on Arc Testnet with test USDC. Two businesses exist and both are
 
 ## Latest releases
 
+**v1.3.4.4**: the README now describes the Walrus proofs (documents only).
+
 **v1.3.4.3**: the statements that no outside business exists were removed from the proof page and the docs; the figures stay labelled by whose they are.
 
 **v1.3.4.2**, Phase W piece 4 (documents only): the Walrus proof and the release gate were run live on Arc and Walrus testnet on Dec 6. A contractor's proof was recorded, the agent released one milestone with the blob named in the evidence hash, and held another that had no proof. The record is in [rollouts](rollouts/2026-12-06-walrus-proof-live.md). The deployer wallet, the contractor and the evidence pull request are the builder's own stand-ins.

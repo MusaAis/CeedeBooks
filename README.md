@@ -23,6 +23,19 @@ Most small businesses pay bills from a spreadsheet, a chat thread and a bank app
 - The decision hash is committed in an earlier block than the payment, so "reasoned before paid" is provable.
 - Each business has its own contract, agent wallet and signed, hash-chained ledger.
 
+## Milestone proofs on Walrus (Arc + Walrus Challenge)
+
+A contractor's deliverable for each escrow milestone is stored on [Walrus](https://www.walrus.xyz) with the [Morse](https://www.npmjs.com/package/@arcadiasystems/morse-cli) CLI, and the agent will not release the milestone's USDC on Arc until a proof of that file is verified.
+
+1. The contractor uploads the deliverable with `morse --json --upload-relay auto file upload <file> --public` from their own machine and key. The server holds no Sui key and runs no Morse.
+2. In the vendor portal they record the blob ID and the file's SHA-256. The server reads the blob from the Walrus testnet aggregator (one allowed host, public addresses only, no redirects, 1 MiB cap), hashes the bytes and keeps the proof only if the hash matches.
+3. The agent's dry run and release read the blob again. With no verified proof the verdict is a recorded hold and nothing is sent; with one, the hash of the facts sent to `releaseMilestone` includes the blob ID, its SHA-256 and its size, so the release on Arc names the exact file that was checked.
+4. The proof page shows, for each released milestone, the blob (linked to the aggregator), the SHA-256, the size and the Arc release transaction. The vendor portal and the admin site show the proof state before anything is released.
+
+Run live on Dec 6: one 258-byte file recorded as proof, 0.05 USDC released with the blob named in the evidence hash, and a second milestone with no proof held ([record](docs/rollouts/2026-12-06-walrus-proof-live.md)).
+
+What this does not do: the escrow contract cannot read Walrus, so the check is made by the backend and the approver's own release on the contract is not gated by it. A proof shows that a file with those exact bytes was readable on Walrus when it was checked, not that the work is good. Details and the commands that were run: [walrus.md](docs/walrus.md).
+
 ## What is live
 
 | | |
@@ -31,8 +44,9 @@ Most small businesses pay bills from a spreadsheet, a chat thread and a bank app
 | API (public audit routes need no key) | [api.ceedebooks.xyz](https://api.ceedebooks.xyz) |
 | Admin site (wallet sign-in) | [admin.ceedebooks.xyz](https://admin.ceedebooks.xyz) |
 | Vendor portal and business registration | [portal.ceedebooks.xyz](https://portal.ceedebooks.xyz), [registration](https://portal.ceedebooks.xyz/business.html) |
+| Walrus milestone proofs | on the [proof page](https://ceedebooks.xyz) (Milestone escrows section), recorded from the vendor portal |
 | Agent manifest | [`/.well-known/agent.json`](https://api.ceedebooks.xyz/.well-known/agent.json) |
-| Status | **v1.3.4.3**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
+| Status | **v1.3.4.4**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
 
 Everything runs on testnet with test USDC. The limits are in the [trust model](docs/trust-model.md).
 
@@ -58,6 +72,7 @@ No wallet needed.
 | Live payment, Arc Testnet | 2.20 USDC, verified on-chain: [evidence](docs/evidence.md) |
 | Contract refusal, Arc Testnet | an unapproved vendor refused, anchored on-chain: [record](docs/rollouts/2026-10-15-red-team.md) |
 | Milestone escrow, Arc Testnet | 0.1 USDC released by the agent, 0.5 USDC by the approver: [record](docs/rollouts/2026-10-28-escrow-release-live.md) |
+| Walrus proof gating a release, Arc Testnet and Walrus testnet | 0.05 USDC released with the blob named in the evidence hash, a second milestone with no proof held: [record](docs/rollouts/2026-12-06-walrus-proof-live.md) |
 | Earned-vendor autopay, Arc Testnet | one 0.01 USDC payment without a click: [record](docs/rollouts/2026-11-07-autopay-live.md) |
 
 All live proofs, with transaction links: [evidence](docs/evidence.md).
@@ -68,6 +83,7 @@ All live proofs, with transaction links: [evidence](docs/evidence.md).
 |---|---|---|
 | Arc Testnet, spending contract | [`contracts/BudgetEnforcer.sol`](contracts/BudgetEnforcer.sol), [`BudgetEnforcerV2.sol`](contracts/BudgetEnforcerV2.sol), [`BudgetFactory.sol`](contracts/BudgetFactory.sol) | [domain payment](docs/rollouts/2026-10-02-domain-payment.md) |
 | Arc Testnet, ledger anchor and escrow | [`contracts/LedgerAnchor.sol`](contracts/LedgerAnchor.sol), [`MilestoneEscrow.sol`](contracts/MilestoneEscrow.sol) | [anchor](docs/rollouts/2026-10-12-first-ledger-anchor.md), [escrow](docs/rollouts/2026-10-28-escrow-release-live.md) |
+| Walrus, through the Morse CLI | [`agent/walrus.py`](agent/walrus.py), [`agent/safe_fetch.py`](agent/safe_fetch.py), the gate in [`agent/escrow_release.py`](agent/escrow_release.py) | [live run](docs/rollouts/2026-12-06-walrus-proof-live.md), [commands](docs/walrus.md) |
 | Circle developer-controlled wallets | [`agent/wallet_setup.py`](agent/wallet_setup.py), [`agent/contract.py`](agent/contract.py) | every payment in [evidence](docs/evidence.md) |
 | Circle Gateway | [`agent/gateway.py`](agent/gateway.py), [`scripts/gateway_deposit.py`](scripts/gateway_deposit.py) | [deposit](docs/rollouts/2026-10-15-gateway-deposit.md) |
 | USDC on Arc | [`agent/contract.py`](agent/contract.py), [`agent/config.py`](agent/config.py) | [architecture](docs/architecture.md) |
@@ -119,6 +135,7 @@ Set `ARC_TESTNET_RPC_URL` to an Arc Testnet RPC endpoint. Circle wallet and cont
 | [Features](docs/features.md), [How it works](docs/how-it-works.md) | What is built and how a payment happens |
 | [Architecture](docs/architecture.md), [Trust model](docs/trust-model.md) | Design, guarantees and limits |
 | [Contracts](docs/contracts.md), [API](docs/api.md) | Contract behaviour and every route |
+| [Walrus proofs](docs/walrus.md) | The Morse commands that were run, how a proof is checked, what was not checked |
 | [Status](docs/status.md), [Evidence](docs/evidence.md), [Traction](docs/traction.md) | Latest releases and what ran live |
 | [Since Sep 27](docs/HACKATHON.md) | What changed during the hackathon |
 | [Changelog](CHANGELOG.md), [Roadmap](docs/roadmap.md), [Known issues](docs/known-issues.md) | History, plans, documented bugs |

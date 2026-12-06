@@ -2,6 +2,9 @@
 
 Every release, newest first: what was built, what was tested, what was not run. The short status is in the [README](README.md); the full record of what ran live is in [`docs/rollouts/`](docs/rollouts/README.md).
 
+**v1.3.4.4: README and docs only (nothing to deploy)**
+- The README now describes the Walrus milestone proofs (a section with the four steps and what they do not show), lists Walrus and Morse in the sponsor-technology table and the live run in the results table, and links `docs/walrus.md`.
+
 **v1.3.4.3: the "no outside business" statements removed (small code change; docs and the proof page)**
 - The public Outcomes block no longer prints "Outside businesses: 0 confirmed. N active businesses, none confirmed as an outside party." `backend/outcomes.py` now returns an empty statement while the operator has confirmed no outside business, and the proof page shows nothing there. Once one is confirmed, the line "Outside businesses: N of M active, confirmed as outside parties by the operator." appears as before. The rows stay labelled by whose figures they are, and own and outside figures are still never added together.
 - The proof page lost the "First outside vendor, not paid yet" card and two lines of the Businesses note; the "What this page does not prove" list now says whose invoices the figures come from instead of saying that no outside business uses it.

@@ -63,6 +63,10 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v1.3.4.4 (README and docs only)
+
+Nothing to deploy. `git pull` is enough.
+
 ## Upgrading to v1.3.4.3 (the outside-business statements removed)
 
 A small change in `backend/outcomes.py` and the proof page. No schema, contract, ledger or environment change.
