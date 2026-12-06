@@ -298,6 +298,19 @@ const zero = "0x" + "00".repeat(32);
     const dead = V.escrowView({ address: A, business: "acme", chain_ok: false, escrow: null }, dec, null, EX);   // the chain could not be read: no figures are invented
     assert.ok(!dead.readable && dead.state === "unreadable" && dead.figures === null && dead.milestones.length === 0 && dead.decisions.length === 3);
     assert.deepStrictEqual(V.escrowView(esc, null, null, EX).decisions, []);
+    // Walrus proofs: only on a chain-released milestone, link built from the blob ID, tx from the release decision
+    const BL = "A".repeat(43), SH = "e".repeat(64);
+    const pr = { proofs: [{ milestone: 0, blob_id: BL, sha256: SH, size: 48, view_url: "https://evil.example/x" }, { milestone: 1, blob_id: BL, sha256: SH, size: 48 }] };
+    const wv = V.escrowView(esc, dec, null, EX, pr);
+    assert.deepStrictEqual(wv.milestones[0].proof, { blobId: BL, sha256: SH, size: 48, viewUrl: "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BL, txUrl: EX + "/tx/" + tx });
+    assert.strictEqual(wv.milestones[1].proof, null, "a pending milestone shows no proof even if the server lists one");
+    assert.strictEqual(V.escrowView(esc, dec, null, EX).milestones[0].proof, null);
+    assert.strictEqual(V.escrowView(esc, dec, null, EX, { proofs: [{ milestone: 0, blob_id: "<img src=x>", sha256: SH, size: 1 }] }).milestones[0].proof, null);
+    assert.strictEqual(V.escrowView(esc, dec, null, EX, { proofs: [{ milestone: 0, blob_id: BL, sha256: "XYZ", size: 1 }] }).milestones[0].proof, null);
+    assert.strictEqual(V.escrowView(esc, { decisions: [] }, null, EX, pr).milestones[0].proof.txUrl, null);
+    const other = "0x" + "ee".repeat(32);   // only a release decision names the release transaction, never a held one on the same milestone
+    const dec2 = { decisions: [{ reasoning_hash: h, action: "ESCROW_HELD", milestone: 0, amount_usdc: 0.1, timestamp: 2, chain_tx_hash: other }, dec.decisions[0]] };
+    assert.strictEqual(V.escrowView(esc, dec2, null, EX, pr).milestones[0].proof.txUrl, EX + "/tx/" + tx);
   }
 
   // ---- the in-browser check of an escrow release (v1.3.2.5): the event is MilestoneReleased on the escrow named in the subject

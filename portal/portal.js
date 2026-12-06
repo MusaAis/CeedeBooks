@@ -6,7 +6,7 @@
   var L = window.CeedePortalLib;
   var C = L.CONFIG;
   var root = document.getElementById("root");
-  var S = { providers: [], provider: null, account: null, token: null, me: null, bound: false, po: null };
+  var S = { providers: [], provider: null, account: null, token: null, me: null, bound: false, po: null, escrows: null, proofFor: null };
   // Which business a vendor is dealing with: /?business=<slug> (default: the first business).
   var BIZ = (function () {
     var q = typeof window.location !== "undefined" && window.location.search ? new URLSearchParams(window.location.search).get("business") : null;
@@ -193,7 +193,7 @@
   }
   function guardApply(fn) { return function () { return Promise.resolve().then(fn).catch(function (e) { gateApply(errText(e), true); }); }; }
   function signedOut(msg) {
-    S.token = null; S.me = null; S.po = null;
+    S.token = null; S.me = null; S.po = null; S.escrows = null; S.proofFor = null;
     say(null);
     gateIdle(msg, !!msg);
   }
@@ -201,6 +201,7 @@
   // ---------- dashboard
   async function renderApp() {
     S.me = await api("/vendor/me");
+    try { S.escrows = await api("/vendor/escrows"); } catch (e) { if (e && e.message === "session ended") throw e; S.escrows = null; }
     var me = S.me;
     var open = me.purchase_orders.filter(function (p) { return !p.invoiced; });
     var waiting = open.filter(function (p) { return !p.received; });
@@ -233,6 +234,10 @@
     var main = parts[1];
     if (S.po) main.appendChild(h("section", { class: "form-sec wrap" }, [invoiceForm(S.po)]));
 
+    var escrowsSec = escrowSection();
+    if (escrowsSec) main.appendChild(escrowsSec);
+    if (S.proofFor) main.appendChild(h("section", { class: "form-sec wrap" }, [proofForm(S.proofFor)]));
+
     var invoices = h("section", { class: "sec wrap" }, [h("h2", { class: "h2" }, ["Your invoices"])]);
     if (!me.invoices.length) invoices.appendChild(h("p", { class: "empty" }, ["No invoices yet."]));
     var feed = h("div", { class: "feed" });
@@ -246,6 +251,81 @@
     main.appendChild(invoices);
     mountPage(parts);
   }
+  // ---------- escrow milestones (v1.3.4.1): the contractor's own milestones and the proof the agent requires before it releases one
+  // The link is built from the blob ID in this file, never taken from the server; a malformed ID gets no link and breaks nothing.
+  function blobLink(blobId) {
+    var url = null;
+    try { url = L.blobUrl(blobId); } catch (e) { /* not a blob ID: show the text only */ }
+    return url ? h("a", { class: "mini", href: url, target: "_blank", rel: "noopener noreferrer" }, ["Read the blob on Walrus"]) : null;
+  }
+  function escrowSection() {
+    if (S.escrows === null) return h("section", { class: "sec wrap", id: "escrows" }, [h("h2", { class: "h2" }, ["Your escrow milestones"]), h("p", { class: "empty" }, ["Your escrow milestones could not be loaded just now."])]);
+    if (!S.escrows.escrows.length && !S.escrows.unreadable) return null;      // not a contractor on any escrow: show nothing
+    var sec = h("section", { class: "sec wrap", id: "escrows" }, [h("h2", { class: "h2" }, ["Your escrow milestones"]),
+      h("p", { class: "note" }, ["An escrow holds USDC for a job and pays it out milestone by milestone. The agent releases a milestone only when a pull request is merged and the deliverable's proof is recorded here. A proof shows that a file with those exact bytes was stored on Walrus. It does not show that the work is good."])]);
+    if (S.escrows.unreadable) sec.appendChild(h("p", { class: "hint" }, [S.escrows.unreadable + " escrow(s) could not be read from the chain just now, so they are not listed."]));
+    S.escrows.escrows.forEach(function (e) {
+      var box = h("div", { class: "po ready", "data-escrow": String(e.id) }, [
+        h("div", { class: "t" }, [h("strong", null, ["Escrow " + L.short(e.address)]),
+          h("a", { class: "mini", href: C.explorer + "/address/" + e.address, target: "_blank", rel: "noopener noreferrer" }, ["View on the explorer"])])]);
+      e.milestones.forEach(function (m) {
+        var st = L.milestoneState(m);
+        var row = h("div", { class: "ms", "data-milestone": String(m.index) }, [
+          h("div", { class: "t" }, [h("strong", null, ["Milestone " + m.index]), h("span", { class: "amt" }, [usdc(m.amount_usdc)]), chip(st.chip[1], st.chip[0])]),
+          h("div", { class: "m" }, [st.note])]);
+        if (m.proof) {
+          row.appendChild(h("div", { class: "proof" }, [
+            h("div", { class: "kv" }, [h("span", null, ["Blob ID"]), h("code", null, [m.proof.blob_id])]),
+            h("div", { class: "kv" }, [h("span", null, ["SHA-256"]), h("code", null, [m.proof.sha256])]),
+            h("div", { class: "kv" }, [h("span", null, ["Checked"]), h("span", null, [when(m.proof.verified_at) + " \u00B7 " + m.proof.size + " bytes"])]),
+            blobLink(m.proof.blob_id)]));
+        }
+        if (st.canProve) {
+          row.appendChild(h("div", { class: "foot-row" }, [h("button", { class: "btn primary sm", onclick: guard(function () {
+            S.proofFor = { escrow: e, milestone: m };
+            return renderApp().then(function () { var f = document.getElementById("proof-form"); if (f && f.scrollIntoView) f.scrollIntoView(); });
+          }) }, [m.proof ? "Replace the proof" : "Add the proof"])]));
+        }
+        box.appendChild(row);
+      });
+      sec.appendChild(box);
+    });
+    return sec;
+  }
+
+  function proofForm(target) {
+    var e = target.escrow, m = target.milestone;
+    var blob = h("input", { id: "proof-blob", maxlength: "64", autocomplete: "off", spellcheck: "false", placeholder: "43-character blob ID from Morse" });
+    var sha = h("input", { id: "proof-sha", autocomplete: "off", spellcheck: "false", placeholder: "64-character SHA-256, or pick the file" });
+    var file = h("input", { id: "proof-file", type: "file" });
+    var out = h("div", { id: "proof-out" });
+    file.addEventListener("change", guard(async function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      L.checkProofFile(f.size);
+      sha.value = await L.sha256Hex(await f.arrayBuffer());
+      say("Hashed in your browser. The file itself is not uploaded here.", "ok");
+    }));
+    var submit = h("button", { id: "proof-submit", class: "btn primary sm", onclick: guard(async function () {
+      var body = { blob_id: L.cleanBlobId(blob.value), sha256: L.cleanDocHash(sha.value) };
+      var r = await api("/vendor/escrows/" + e.id + "/milestones/" + m.index + "/proof", { method: "POST", body: body });
+      S.proofFor = null;
+      await renderApp();
+      say("Proof verified and recorded: the server read the blob and its SHA-256 matches.", "ok");
+      return r;
+    }) }, ["Verify and record the proof"]);
+    var cancel = h("button", { id: "proof-cancel", class: "btn dark sm", onclick: guard(function () { S.proofFor = null; return renderApp(); }) }, ["Cancel"]);
+    return h("div", { class: "receipt", id: "proof-form" }, [
+      h("div", { class: "rc-head" }, [h("h2", null, ["Proof for milestone " + m.index]), h("span", { class: "rc-run" }, [usdc(m.amount_usdc)])]),
+      h("div", { class: "rc-body" }, [
+        h("p", { class: "small" }, ["Escrow " + L.short(e.address) + ". Upload the deliverable to Walrus with Morse, from your own machine and with your own key. Nothing is uploaded from this page."]),
+        h("p", { class: "hint" }, ["Upload: ", h("code", null, ["morse --json file upload ./deliverable.zip --public -n milestone-" + m.index])]),
+        h("p", { class: "hint" }, ["If it fails with \u201CToo many failures\u201D, add ", h("code", null, ["--upload-relay auto"]), " before ", h("code", null, ["file"]), ". Copy the blobId it prints. A file uploaded with --public can be read by anyone, so upload only what you are happy to publish. The server reads at most 1 MiB."]),
+        field("Blob ID", blob), field("Or pick the file to hash", file), field("SHA-256 of the file", sha),
+        h("div", { class: "stack" }, [submit, cancel]),
+        out])]);
+  }
+
   async function logout() {
     try { await api("/vendor/auth/logout", { method: "POST" }); } catch (e) { /* already gone */ }
     signedOut("Signed out.");

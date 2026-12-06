@@ -8,6 +8,12 @@ Everything runs on Arc Testnet with test USDC. Two businesses exist and both are
 
 ## Latest releases
 
+**v1.3.4.2**, Phase W piece 4 (documents only): the Walrus proof and the release gate were run live on Arc and Walrus testnet on Dec 6. A contractor's proof was recorded, the agent released one milestone with the blob named in the evidence hash, and held another that had no proof. The record is in [rollouts](rollouts/2026-12-06-walrus-proof-live.md). The deployer wallet, the contractor and the evidence pull request are the builder's own stand-ins.
+
+**v1.3.4.1**, Phase W piece 3: the proof is shown. The vendor portal lists the vendor's escrows with an upload-proof form, the admin site shows each milestone's proof before the approver confirms a release, and the public proof page shows, for each released milestone, the blob ID, the SHA-256 and the Arc release transaction. Built and tested; the live run is next.
+
+**v1.3.4**, Phase W pieces 1 and 2: a milestone's contractor records a Walrus blob as proof of the deliverable (`POST /vendor/escrows/{id}/milestones/{index}/proof`), and the agent releases a milestone only when that proof verifies, as well as the merged pull request. The server reads the blob from the Walrus aggregator and checks its SHA-256; the evidence hash sent to the chain names the blob. Built and tested; the real upload and release run is next. The vendor page and the admin display come after.
+
 **v1.3.3.4**: a health watch. A script on a 10-minute timer, outside the API, checks the public routes and the three sites and posts to a Discord webhook when one stops answering (after two failed checks in a row), with one message when it recovers. It reads and posts only. Phase R is complete with this release.
 
 **v1.3.3.3**: documentation only. The README became a short front page and this page, the evidence page and the Sep 27 page took the detail. No code changed.

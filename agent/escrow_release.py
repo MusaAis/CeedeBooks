@@ -79,6 +79,7 @@ def assess(snapshot: dict, index: int, facts: dict, business: dict) -> Assessmen
         "within_agent_limit": amount <= limit,
         "escrow_funded_for_milestone": balance >= amount,
         "evidence_pr_merged": facts.get("merged") is True,
+        "walrus_proof_verified": isinstance(facts.get("walrus"), dict) and facts["walrus"].get("kind") == "walrus_blob",
     }
     if not checks["escrow_not_paused"]:
         return Assessment(Verdict.HOLD, "The escrow is paused by its approver; nothing is released until it resumes.", checks)
@@ -90,8 +91,11 @@ def assess(snapshot: dict, index: int, facts: dict, business: dict) -> Assessmen
                                         "the contract would refuse the release.", checks)
     if not checks["evidence_pr_merged"]:
         return Assessment(Verdict.HOLD, "The pull request offered as evidence is not merged.", checks)
-    return Assessment(Verdict.RELEASE, "The escrow allows it, the amount is inside the agent's limit, the escrow is funded "
-                                       "and the evidence pull request is merged.", checks)
+    if not checks["walrus_proof_verified"]:
+        return Assessment(Verdict.HOLD, "No Walrus proof of the deliverable verifies for this milestone: none is recorded, or the "
+                                        "stored one no longer matches the blob.", checks)
+    return Assessment(Verdict.RELEASE, "The escrow allows it, the amount is inside the agent's limit, the escrow is funded, "
+                                       "the evidence pull request is merged and the deliverable's Walrus proof verifies.", checks)
 
 
 def reasoning_text(escrow_address: str, index: int, snapshot: dict, assessment: Assessment, facts: dict, evidence_hash: str) -> str:
@@ -99,12 +103,16 @@ def reasoning_text(escrow_address: str, index: int, snapshot: dict, assessment: 
     It carries the evidence facts in full, so the evidence hash can be recomputed from the record itself."""
     m = snapshot["milestones"][index]
     canonical = json.dumps(facts, sort_keys=True, separators=(",", ":"))
+    proof = facts.get("walrus")
+    proof_sentence = (f"Deliverable proof: Walrus blob {proof['blob_id']} with SHA-256 {proof['sha256']} ({proof['size']} bytes), read from the "
+                      "aggregator when this decision was made. " if isinstance(proof, dict) and proof.get("kind") == "walrus_blob"
+                      else "No Walrus proof of the deliverable verified when this decision was made. ")
     return (
         f"Escrow {escrow_address.lower()}, milestone {index}: {m['amount_usdc']} USDC to the contractor {snapshot['contractor'].lower()}. "
         f"Requirements hash {m['requirements_hash']}. Verdict: {assessment.verdict.value}. {assessment.reason} "
-        f"Evidence hash {evidence_hash} over the facts {canonical}. "
-        "A merged pull request shows that code was merged, not that the requirements are met; it is an input to this decision, "
-        f"not a release condition. The agent release limit is {snapshot['agent_release_limit_usdc']} USDC and the escrow "
+        f"{proof_sentence}Evidence hash {evidence_hash} over the facts {canonical}. "
+        "A merged pull request shows that code was merged, and a Walrus proof shows that a file with those bytes existed; neither shows "
+        f"that the requirements are met. The agent release limit is {snapshot['agent_release_limit_usdc']} USDC and the escrow "
         "contract enforces it, the order of commit and release, and the approver's override."
     )
 

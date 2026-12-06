@@ -192,6 +192,20 @@ CREATE TABLE IF NOT EXISTS escrow_releases (
     UNIQUE (escrow_id, milestone_index)
 );
 
+CREATE TABLE IF NOT EXISTS milestone_proofs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_id INTEGER NOT NULL,
+    escrow_id INTEGER NOT NULL,
+    milestone_index INTEGER NOT NULL,
+    vendor_id INTEGER NOT NULL,
+    blob_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    verified_at REAL NOT NULL,
+    UNIQUE (business_id, escrow_id, milestone_index),
+    UNIQUE (business_id, blob_id)
+);
+
 CREATE TABLE IF NOT EXISTS api_keys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     business_id INTEGER NOT NULL DEFAULT 1,
@@ -1154,6 +1168,48 @@ async def finish_escrow_release(escrow_id: int, index: int, status: str, reasoni
             "onchain_tx_id = COALESCE(?, onchain_tx_id), updated_at = ? WHERE escrow_id = ? AND milestone_index = ?",
             (status, reasoning_hash, onchain_tx_id, time.time(), escrow_id, index))
         await db.commit()
+
+
+# ---- milestone proofs (Phase W1): one verified Walrus blob per milestone; a row exists only after the bytes were read and hashed
+
+async def get_milestone_proof(business_id: int, escrow_id: int, index: int) -> Optional[dict]:
+    row = await _one(
+        "SELECT escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at FROM milestone_proofs "
+        "WHERE business_id = ? AND escrow_id = ? AND milestone_index = ?", (business_id, escrow_id, index))
+    return dict(row) if row else None
+
+
+async def list_milestone_proofs(business_id: int, escrow_id: int) -> list:
+    rows = await _all(
+        "SELECT milestone_index, blob_id, sha256, size, verified_at FROM milestone_proofs "
+        "WHERE business_id = ? AND escrow_id = ? ORDER BY milestone_index", (business_id, escrow_id))
+    return [dict(r) for r in rows]
+
+
+async def set_milestone_proof(business_id: int, escrow_id: int, index: int, vendor_id: int, blob_id: str, sha256: str, size: int) -> str:
+    """'ok', 'release_started' (a release of this milestone is claimed or done, so the proof can no longer change) or
+    'blob_reused' (the same blob already proves another milestone of this business). A proof can be replaced until then."""
+    now = time.time()
+    async with aiosqlite.connect(config.db_path) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        cur = await db.execute("SELECT status FROM escrow_releases WHERE escrow_id = ? AND milestone_index = ? AND business_id = ?",
+                               (escrow_id, index, business_id))
+        release = await cur.fetchone()
+        if release is not None and release[0] != "failed":
+            await db.rollback()
+            return "release_started"
+        cur = await db.execute("SELECT escrow_id, milestone_index FROM milestone_proofs WHERE business_id = ? AND blob_id = ?",
+                               (business_id, blob_id))
+        other = await cur.fetchone()
+        if other is not None and (other[0], other[1]) != (escrow_id, index):
+            await db.rollback()
+            return "blob_reused"
+        await db.execute("DELETE FROM milestone_proofs WHERE escrow_id = ? AND milestone_index = ? AND business_id = ?", (escrow_id, index, business_id))
+        await db.execute(
+            "INSERT INTO milestone_proofs (business_id, escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (business_id, escrow_id, index, vendor_id, blob_id, sha256, size, now))
+        await db.commit()
+        return "ok"
 
 
 async def list_escrow_releases(business_id: int, escrow_id: int) -> list:

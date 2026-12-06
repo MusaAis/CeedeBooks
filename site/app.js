@@ -229,8 +229,10 @@
       box.textContent = "";
       for (var i = 0; i < list.length; i++) {
         var pair = await Promise.all([getJson("/escrows/" + list[i].address), getJson("/escrows/" + list[i].address + "/decisions?limit=10")]);
+        var proofs = null;
+        try { proofs = await getJson("/escrows/" + list[i].address + "/proofs"); } catch (e) { /* the proofs are simply not shown */ }
         var biz = bizRows.filter(function (b) { return b.slug === list[i].business; })[0] || null;
-        var v = V.escrowView(pair[0], pair[1], biz, C.explorer);
+        var v = V.escrowView(pair[0], pair[1], biz, C.explorer, proofs);
         var card = el("div", "item esc");
         card.appendChild(el("span", "chip " + (v.state === "Active" ? "paid" : v.state === "Paused" ? "held" : "own"), v.state));
         var t = el("div", "t");
@@ -241,6 +243,13 @@
         else t.appendChild(el("span", null, "The chain could not be read just now, so no figures are shown."));
         v.milestones.forEach(function (m) {
           t.appendChild(el("span", null, "Milestone " + m.index + ": " + usdc(m.amount) + ", " + m.status + (m.status === "pending" && !m.agentCanRelease ? ", needs the approver" : "")));
+          if (m.status !== "released") return;
+          if (!m.proof) { t.appendChild(el("span", "note", "No Walrus proof is recorded for this release.")); return; }
+          var pl = el("span", "note", "Walrus proof, blob ");
+          pl.appendChild(anchor(m.proof.blobId, m.proof.viewUrl));
+          pl.appendChild(document.createTextNode(", SHA-256 " + m.proof.sha256 + ", " + m.proof.size + " bytes"));
+          if (m.proof.txUrl) { pl.appendChild(document.createTextNode(", released in ")); pl.appendChild(anchor("this transaction", m.proof.txUrl)); }
+          t.appendChild(pl);
         });
         v.roles.forEach(function (r) { var s = el("span", null, r.label + " "); s.appendChild(anchor(shortHash(r.address), r.url)); t.appendChild(s); });
         card.appendChild(t);

@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent import categories as category_rules
-from agent import anchor, autopay, contract, decision_log, earned, escrow_chain, escrow_release, evidence, gateway, ledger, payables, safe_fetch, treasury, vendor_trust
+from agent import anchor, autopay, contract, decision_log, earned, escrow_chain, escrow_release, evidence, gateway, ledger, payables, safe_fetch, treasury, vendor_trust, walrus
 from agent.config import config
 from backend import admin_auth, auth, models, outcomes, vendor_auth
 
@@ -88,6 +88,12 @@ class EvidenceCheckIn(_Strict):
 class MilestoneReleaseIn(EvidenceCheckIn):
     """The evidence hash the admin saw in the dry run: the release is refused if GitHub now says something else."""
     evidence_hash: str = Field(pattern=r"^0x[0-9a-f]{64}$")
+
+
+class MilestoneProofIn(_Strict):
+    """What the vendor submits: the blob ID Morse printed and the SHA-256 of the file they uploaded."""
+    blob_id: str = Field(pattern=walrus.BLOB_ID_PATTERN)
+    sha256: str = Field(pattern=walrus.SHA256_PATTERN)
 
 
 class PurchaseOrderIn(_Strict):
@@ -1738,7 +1744,8 @@ async def admin_escrows(who: auth.Principal = Depends(auth.require_admin)):
     out = []
     for row in rows:
         snap = await _escrow_snapshot(row["address"])
-        out.append({"id": row["id"], "address": row["address"], "registered_at": row["created_at"], "chain_ok": snap is not None, "escrow": snap})
+        proofs = [{"index": p["milestone_index"], **_proof_view(p)} for p in await models.list_milestone_proofs(who.business_id, row["id"])]
+        out.append({"id": row["id"], "address": row["address"], "registered_at": row["created_at"], "chain_ok": snap is not None, "escrow": snap, "proofs": proofs})
     return {"escrows": out}
 
 
@@ -1748,7 +1755,8 @@ async def admin_escrow(escrow_id: int = Path(gt=0), who: auth.Principal = Depend
     if row is None:
         raise HTTPException(404, "Escrow not found")
     snap = await _escrow_snapshot(row["address"])
-    return {"id": row["id"], "address": row["address"], "registered_at": row["created_at"], "chain_ok": snap is not None, "escrow": snap}
+    proofs = [{"index": p["milestone_index"], **_proof_view(p)} for p in await models.list_milestone_proofs(who.business_id, row["id"])]
+    return {"id": row["id"], "address": row["address"], "registered_at": row["created_at"], "chain_ok": snap is not None, "escrow": snap, "proofs": proofs}
 
 
 @app.post("/admin/escrows/{escrow_id}/evidence-check")
@@ -1791,6 +1799,17 @@ async def _milestone_context(who: auth.Principal, escrow_id: int, index: int, bo
     except safe_fetch.FetchFailed as e:
         log.warning("milestone evidence failed: %s", e)
         raise HTTPException(502, "GitHub could not be read, so nothing was decided")
+    stored = await models.get_milestone_proof(who.business_id, row["id"], index)
+    proof = None
+    if stored is not None:   # the blob is read again now: a proof that no longer matches is no proof
+        try:
+            proof = await walrus.verify(stored["blob_id"], stored["sha256"])
+        except walrus.ProofRefused:
+            proof = None
+        except safe_fetch.FetchFailed as e:
+            log.warning("milestone proof read failed: %s", e)
+            raise HTTPException(502, "Walrus could not be read, so nothing was decided")
+    result = evidence.with_proof(result, proof)
     snap = await _escrow_snapshot(row["address"], fresh=True)
     if snap is None:
         raise HTTPException(503, "The escrow could not be read from the chain, so nothing was decided")
@@ -1809,8 +1828,8 @@ async def admin_milestone_decision(body: EvidenceCheckIn, escrow_id: int = Path(
     _, row, snap, result, assessment = await _milestone_context(who, escrow_id, index, body)
     return {"escrow_id": row["id"], "milestone": snap["milestones"][index], "verdict": assessment.verdict.value,
             "reason": assessment.reason, "checks": assessment.checks, **result,
-            "note": "Nothing was recorded and nothing was sent to the chain. A merged pull request shows that code was merged, "
-                    "not that the requirements are met."}
+            "note": "Nothing was recorded and nothing was sent to the chain. A merged pull request shows that code was merged and a "
+                    "Walrus proof shows that a file with those bytes existed; neither shows that the requirements are met."}
 
 
 @app.post("/admin/escrows/{escrow_id}/milestones/{index}/release")
@@ -1822,7 +1841,7 @@ async def admin_milestone_release(body: MilestoneReleaseIn, escrow_id: int = Pat
     says now. The contract re-checks everything."""
     business, row, snap, result, assessment = await _milestone_context(who, escrow_id, index, body)
     if result["evidence_hash"] != body.evidence_hash:
-        raise HTTPException(409, "The pull request's state changed since the dry run; run the decision again")
+        raise HTTPException(409, "The pull request or the Walrus proof changed since the dry run; run the decision again")
     releasing = assessment.verdict == escrow_release.Verdict.RELEASE
     if releasing and not await models.claim_escrow_release(who.business_id, row["id"], index, who.admin_address, result["evidence_hash"]):
         raise HTTPException(409, "A release of this milestone is already in progress or done")
@@ -1862,6 +1881,84 @@ async def admin_milestone_release(body: MilestoneReleaseIn, escrow_id: int = Pat
             "evidence_hash": result["evidence_hash"], "sent": True, "onchain_tx_id": tx_id, "milestone_status_after": status}
 
 
+PROOF_PER_VENDOR_PER_MIN = 6
+PROOF_ALL_PER_HOUR = 60
+VENDOR_ESCROW_READS_PER_MIN = 20
+VENDOR_ESCROWS_MAX = 50
+
+
+def _proof_view(p: dict) -> dict:
+    """A recorded proof as shown to people: no vendor id, no internal ids."""
+    return {"blob_id": p["blob_id"], "sha256": p["sha256"], "size": p["size"], "verified_at": p["verified_at"],
+            "view_url": walrus.view_url(p["blob_id"])}
+
+
+@app.get("/vendor/escrows")
+async def vendor_escrows(who: auth.Principal = Depends(auth.require("vendor"))):
+    """The escrows of this business where the signed-in vendor's wallet is the contractor: each milestone's amount and chain
+    status and the Walrus proof recorded for it. Nothing else about an escrow (balance, approver, limits) is returned. An
+    escrow the chain cannot be read for is counted in `unreadable`, never guessed at."""
+    vendor = await models.get_vendor(who.business_id, who.vendor_id)
+    if vendor is None:
+        raise HTTPException(404, "Vendor not found")
+    if not auth.request_limiter.allow("vendor-escrows:%d:%d" % (who.business_id, who.vendor_id), VENDOR_ESCROW_READS_PER_MIN, 60.0):
+        raise HTTPException(429, "Too many requests, try again later")
+    wallet = str(vendor["wallet_address"]).lower()
+    out, unreadable = [], 0
+    for row in (await models.list_escrows(who.business_id))[-VENDOR_ESCROWS_MAX:]:   # the newest ones
+        snap = await _escrow_snapshot(row["address"])
+        if snap is None:
+            unreadable += 1
+            continue
+        if str(snap["contractor"]).lower() != wallet:
+            continue
+        proofs = {p["milestone_index"]: p for p in await models.list_milestone_proofs(who.business_id, row["id"])}
+        out.append({"id": row["id"], "address": row["address"], "milestones": [
+            {"index": m["index"], "amount_usdc": m["amount_usdc"], "status": m["status"],
+             "proof": _proof_view(proofs[m["index"]]) if m["index"] in proofs else None} for m in snap["milestones"]]})
+    return {"escrows": out, "unreadable": unreadable, "max_proof_bytes": walrus.MAX_PROOF_BYTES}
+
+
+@app.post("/vendor/escrows/{escrow_id}/milestones/{index}/proof")
+async def vendor_milestone_proof(body: MilestoneProofIn, escrow_id: int = Path(gt=0), index: int = Path(ge=0, le=49),
+                                 who: auth.Principal = Depends(auth.require("vendor"))):
+    """The contractor records the Walrus blob that holds one milestone's deliverable. The server reads the blob, hashes it and
+    keeps the proof only if the hash is the one given. Nothing goes to the chain and nothing is decided here: the proof is one
+    fact the agent's release path requires. Only the escrow's contractor, in their own business, can submit one."""
+    row = await models.get_escrow(who.business_id, escrow_id)
+    vendor = await models.get_vendor(who.business_id, who.vendor_id) if row is not None else None
+    if row is None or vendor is None:
+        raise HTTPException(404, "Escrow not found")
+    if (not auth.request_limiter.allow("proof-vendor:%d:%d" % (who.business_id, who.vendor_id), PROOF_PER_VENDOR_PER_MIN, 60.0)
+            or not auth.request_limiter.allow("proof-all", PROOF_ALL_PER_HOUR, 3600.0)):
+        raise HTTPException(429, "Too many proof submissions, try again later")
+    snap = await _escrow_snapshot(row["address"], fresh=True)
+    if snap is None:
+        raise HTTPException(503, "The escrow could not be read from the chain, so no proof was recorded")
+    if str(snap["contractor"]).lower() != str(vendor["wallet_address"]).lower():
+        raise HTTPException(404, "Escrow not found")  # not this vendor's escrow: same answer as no escrow
+    if not 0 <= index < len(snap["milestones"]):
+        raise HTTPException(404, "That milestone does not exist")
+    if snap["milestones"][index]["status"] != "pending":
+        raise HTTPException(409, f"That milestone is already {snap['milestones'][index]['status']}")
+    try:
+        facts = await walrus.verify(body.blob_id, body.sha256)
+    except walrus.ProofRefused as e:
+        raise HTTPException(e.status, str(e))
+    except safe_fetch.FetchFailed as e:
+        log.warning("walrus proof check failed: %s", e)
+        raise HTTPException(502, f"Walrus could not be read ({e}), so no proof was recorded")
+    outcome = await models.set_milestone_proof(who.business_id, row["id"], index, who.vendor_id, facts["blob_id"], facts["sha256"], facts["size"])
+    if outcome == "release_started":
+        raise HTTPException(409, "A release of this milestone is already in progress or done, so its proof can no longer change")
+    if outcome == "blob_reused":
+        raise HTTPException(409, "That blob already proves another milestone; upload this milestone's own deliverable")
+    return {"escrow_id": row["id"], "milestone": index, "verified": True, **{k: facts[k] for k in ("blob_id", "sha256", "size")},
+            "view_url": walrus.view_url(facts["blob_id"]),
+            "note": "The blob was read from Walrus and its bytes match the SHA-256. This shows the file existed, not that the work is good. "
+                    "Nothing was sent to the chain."}
+
+
 @app.get("/admin/escrows/{escrow_id}/releases")
 async def admin_escrow_releases(escrow_id: int = Path(gt=0), who: auth.Principal = Depends(auth.require_admin)):
     row = await models.get_escrow(who.business_id, escrow_id)
@@ -1894,6 +1991,23 @@ async def public_escrow_decisions(address: str = Path(pattern=r"^0x[a-fA-F0-9]{4
         out.append({"reasoning_hash": r["reasoning_hash"], "action": r["action"], "milestone": target[1], "amount_usdc": r["amount_usdc"],
                     "timestamp": r["timestamp"], "chain_tx_hash": r["chain_tx_hash"]})
     return {"address": row["address"], "business": row["business_slug"], "decisions": out}
+
+
+@app.get("/escrows/{address}/proofs")
+async def public_escrow_proofs(address: str = Path(pattern=r"^0x[a-fA-F0-9]{40}$")):
+    """The Walrus proof recorded for each milestone the chain says is released: blob ID, SHA-256, size, when it was checked and
+    where to read the blob. A milestone that is not released yet has no proof listed here. The release transaction is on the
+    escrow's decision list. A proof shows that a file with those bytes was readable on Walrus, not that the work is good."""
+    row = await models.get_escrow_by_address(address)
+    if row is None:
+        raise HTTPException(404, "Escrow not found")
+    snap = await _escrow_snapshot(row["address"])
+    if snap is None:
+        return {"address": row["address"], "business": row["business_slug"], "chain_ok": False, "proofs": []}
+    released = {m["index"] for m in snap["milestones"] if m["status"] == "released"}
+    proofs = [{"milestone": p["milestone_index"], **{k: v for k, v in _proof_view(p).items()}}
+              for p in await models.list_milestone_proofs(row["business_id"], row["id"]) if p["milestone_index"] in released]
+    return {"address": row["address"], "business": row["business_slug"], "chain_ok": True, "proofs": proofs}
 
 
 @app.get("/escrows/{address}")

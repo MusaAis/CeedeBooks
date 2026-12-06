@@ -187,7 +187,10 @@
   // What one escrow looks like on the proof page. `esc` is GET /escrows/{address}, `dec` is GET /escrows/{address}/decisions,
   // `biz` is that business's row from /businesses (or null). When the chain could not be read nothing is guessed: the state is "unreadable".
   var ESCROW_VERDICT = { ESCROW_RELEASED: "released", ESCROW_HELD: "held", ESCROW_ESCALATED: "escalated" };
-  function escrowView(esc, dec, biz, explorer) {
+  // `proofs` is GET /escrows/{address}/proofs (optional). A proof is shown only on a milestone the chain says is released, its link is built
+  // here from the blob ID (never taken from the server), and an entry whose shapes are wrong is not shown as a proof.
+  var WALRUS_BLOBS = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
+  function escrowView(esc, dec, biz, explorer, proofs) {
     var snap = esc && esc.escrow;
     var kind = !biz ? "" : (biz.id === 1 || !biz.external ? "Builder's own" : "Outside business");
     var out = { address: esc.address, business: esc.business, kind: kind, addressUrl: explorer + "/address/" + esc.address,
@@ -195,8 +198,16 @@
     if (out.readable) {
       out.state = snap.paused ? "Paused" : "Active";
       out.figures = { balance: snap.balance_usdc, reserved: snap.pending_usdc, limit: snap.agent_release_limit_usdc };
+      var byIndex = {};
+      ((proofs && Array.isArray(proofs.proofs)) ? proofs.proofs : []).forEach(function (p) {
+        if (p && /^[A-Za-z0-9_-]{43}$/.test(String(p.blob_id)) && /^[0-9a-f]{64}$/.test(String(p.sha256))) byIndex[p.milestone] = p;
+      });
+      var released = {};
+      ((dec && dec.decisions) || []).forEach(function (d) { if (d.action === "ESCROW_RELEASED" && d.chain_tx_hash && released[d.milestone] === undefined) released[d.milestone] = explorer + "/tx/" + d.chain_tx_hash; });
       out.milestones = (snap.milestones || []).map(function (m) {
-        return { index: m.index, amount: m.amount_usdc, status: String(m.status).toLowerCase(), agentCanRelease: !!m.agent_can_release };
+        var status = String(m.status).toLowerCase(), p = status === "released" ? byIndex[m.index] : null;
+        return { index: m.index, amount: m.amount_usdc, status: status, agentCanRelease: !!m.agent_can_release,
+                 proof: p ? { blobId: p.blob_id, sha256: p.sha256, size: p.size, viewUrl: WALRUS_BLOBS + p.blob_id, txUrl: released[m.index] || null } : null };
       });
       out.roles = [["Agent", snap.agent], ["Approver", snap.approver], ["Contractor", snap.contractor]].map(function (r) {
         return { label: r[0], address: r[1], url: explorer + "/address/" + r[1] };

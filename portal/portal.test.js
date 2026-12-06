@@ -63,8 +63,28 @@ global.fetch = async (url, opt = {}) => {
   if (path === "/invoices/preflight") { posts.push({ path, body: JSON.parse(opt.body) }); return ok({ outcome: "hold", reasons: ["No receipt on file"], dry_run: true }); }
   if (path === "/invoices" && method === "POST") { posts.push({ path, body: JSON.parse(opt.body) }); return ok({ invoice_id: 9, decision: "pay" }); }
   if (path === "/invoices/9") return ok({ id: 9, status: "paid", reasoning_hash: "cd".repeat(32) });
+  if (path === "/vendor/escrows") {
+    if (escrowMode === "down") return { ok: false, status: 500, json: async () => ({ detail: "boom" }) };
+    if (escrowMode === "none") return ok({ escrows: [], unreadable: 0, max_proof_bytes: 1048576 });
+    if (escrowMode === "unreadable") return ok({ escrows: [], unreadable: 2, max_proof_bytes: 1048576 });
+    return ok(escrowsBody());
+  }
+  if (path === "/vendor/escrows/5/milestones/0/proof" && method === "POST") {
+    proofPosts.push(JSON.parse(opt.body));
+    if (proofReply) return { ok: false, status: 422, json: async () => ({ detail: proofReply }) };
+    proofAfter = true;
+    return ok({ escrow_id: 5, milestone: 0, verified: true });
+  }
   throw new Error("unexpected fetch " + method + " " + path);
 };
+const BLOB1 = "XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ", SHA1 = "9b5b790c52ade03409d78b3f6f5a6a941040f10ed42b74d00a7b17387488538d";
+const BLOB2 = "B".repeat(43), BLOB3 = "C".repeat(43);
+let escrowMode = "none", proofAfter = false, proofReply = null;
+const proofPosts = [];
+const escrowsBody = () => ({ escrows: [{ id: 5, address: "0x" + "e1".repeat(20), milestones: [
+  { index: 0, amount_usdc: "0.1", status: "pending", proof: proofAfter ? { blob_id: BLOB1, sha256: SHA1, size: 48, verified_at: 1796478957, view_url: "ignored" } : null },
+  { index: 1, amount_usdc: "0.1", status: "pending", proof: { blob_id: escrowMode === "evil" ? "<img src=x onerror=alert(1)>" : BLOB2, sha256: "ab".repeat(32), size: 5, verified_at: 1796478957, view_url: "https://evil.example/x" } },
+  { index: 2, amount_usdc: "0.2", status: "released", proof: { blob_id: BLOB3, sha256: "cd".repeat(32), size: 9, verified_at: 1796478957, view_url: "ignored" } }] }], unreadable: 0, max_proof_bytes: 1048576 });
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -74,6 +94,20 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.strictEqual(L.cleanAmount(" 12.5 "), "12.5");
   ["", "   ", "0", "0.000000", "-1", "abc", "1.1234567", "1e3", "1,5"].forEach((bad) => assert.throws(() => L.cleanAmount(bad), bad + " is not an amount"));
   assert.strictEqual(await L.sha256Hex(new TextEncoder().encode("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  // Walrus proof helpers (v1.3.4.1)
+  assert.strictEqual(L.cleanBlobId("  " + BLOB1 + " "), BLOB1);
+  ["", "short", BLOB1 + "x", BLOB1.slice(0, 42) + "=", BLOB1.slice(0, 42) + "/", "<img src=x onerror=alert(1)>" + "A".repeat(20), null, undefined].forEach((bad) => assert.throws(() => L.cleanBlobId(bad), String(bad)));
+  assert.strictEqual(L.blobUrl(BLOB1), "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BLOB1);
+  assert.throws(() => L.blobUrl("../../etc/passwd"));
+  assert.strictEqual(L.MAX_PROOF_BYTES, 1024 * 1024, "the same cap as the server");
+  assert.strictEqual(L.checkProofFile(1), 1); assert.strictEqual(L.checkProofFile(1024 * 1024), 1024 * 1024);
+  [0, 1024 * 1024 + 1, undefined].forEach((bad) => assert.throws(() => L.checkProofFile(bad), String(bad)));
+  assert.deepStrictEqual(L.milestoneState({ status: "pending", proof: null }), { chip: ["warn", "Proof needed"], canProve: true, note: "The agent will not release this milestone until a proof of the deliverable is recorded." });
+  assert.strictEqual(L.milestoneState({ status: "pending", proof: {} }).chip[1], "Proof recorded");
+  assert.strictEqual(L.milestoneState({ status: "released", proof: null }).canProve, false);
+  assert.strictEqual(L.milestoneState({ status: "rejected", proof: null }).chip[1], "Rejected");
+  assert.strictEqual(L.milestoneState({ status: "rejected", proof: null }).canProve, false, "a closed milestone takes no proof");
 
   require("./portal.js");
   await tick(400);
@@ -93,6 +127,79 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   await findBtn(root, "Sign in as a vendor").listeners.click(); await tick();
   assert.ok(/Acme/.test(root.textContent) && /PO-1/.test(root.textContent) && /Approved to be paid/.test(root.textContent) && /OLD-1/.test(root.textContent));
   assert.ok(calls.every((c) => c.method !== "eth_sendTransaction"), "a vendor never sends a transaction");
+
+  // ---- escrow milestones and the proof form (v1.3.4.1)
+  assert.ok(!/Your escrow milestones/.test(root.textContent), "a vendor who is not a contractor on any escrow sees no escrow section");
+  const cancelProof = async () => { await findBtn(root, "Cancel").listeners.click(); await tick(); };
+  const hrefs = () => { const a = []; walk(root, (x) => { if (x.tag === "a" && x.attrs.href) a.push(x.attrs.href); }); return a; };
+  escrowMode = "down";
+  await findBtn(root, "Sign out").listeners.click(); await tick();
+  await findBtn(root, "Connect wallet").listeners.click(); await tick();
+  await findBtn(root, "Sign in as a vendor").listeners.click(); await tick();
+  assert.ok(/could not be loaded just now/.test(root.textContent) && /OLD-1/.test(root.textContent) && /PO-1/.test(root.textContent), "a failed escrow read never hides the rest of the dashboard");
+  escrowMode = "unreadable";
+  await findBtn(root, "Invoice this").listeners.click(); await tick();
+  assert.ok(/2 escrow\(s\) could not be read from the chain/.test(root.textContent), "an unreadable escrow is said, not guessed");
+  escrowMode = "ok";
+  await findBtn(root, "Invoice this").listeners.click(); await tick();
+  assert.ok(/Your escrow milestones/.test(root.textContent) && /Milestone 0/.test(root.textContent) && /Milestone 2/.test(root.textContent));
+  assert.ok(/Proof needed/.test(root.textContent) && /Proof recorded/.test(root.textContent) && /Released/.test(root.textContent));
+  assert.ok(/does not show that the work is good/.test(root.textContent), "the section says what a proof does not show");
+  assert.ok(hrefs().includes(L.blobUrl(BLOB2)) && hrefs().includes(L.blobUrl(BLOB3)), "blob links are built from the blob ID");
+  assert.ok(!hrefs().some((u) => /evil\.example/.test(u)), "the server's view_url is never used as a link");
+  assert.ok(hrefs().includes(L.CONFIG.explorer + "/address/0x" + "e1".repeat(20)));
+  assert.strictEqual(findBtn(root, "Add the proof") !== null, true);
+
+  // open the form for milestone 0; the file picker hashes in the browser and refuses a file the server could not read
+  await findBtn(root, "Add the proof").listeners.click(); await tick();
+  assert.ok(/Proof for milestone 0/.test(root.textContent) && /morse --json file upload/.test(root.textContent) && /--upload-relay auto/.test(root.textContent) && /read by anyone/.test(root.textContent));
+  const fileIn = byId("proof-file");
+  fileIn.files = [{ size: 2 * 1024 * 1024, arrayBuffer: async () => { throw new Error("must not be read"); } }];
+  await fileIn.listeners.change(); await tick();
+  assert.strictEqual(byId("proof-sha").value, "", "a file over 1 MiB is not hashed");
+  assert.ok(/over 1 MiB/.test(document.body.textContent));
+  fileIn.files = [{ size: 3, arrayBuffer: async () => new TextEncoder().encode("abc").buffer }];
+  await fileIn.listeners.change(); await tick();
+  assert.strictEqual(byId("proof-sha").value, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+  // bad input is refused in the browser, before any request
+  byId("proof-blob").value = "short"; byId("proof-sha").value = SHA1;
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  byId("proof-blob").value = BLOB1; byId("proof-sha").value = "not a hash";
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  assert.strictEqual(proofPosts.length, 0, "a malformed blob ID or hash sends nothing");
+  assert.ok(/43 characters/.test(document.body.textContent) && /64 hex characters/.test(document.body.textContent));
+
+  // the server's refusal is shown and the form stays open
+  proofReply = "The blob's content does not match the SHA-256 you gave";
+  byId("proof-blob").value = BLOB1; byId("proof-sha").value = SHA1.toUpperCase();
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  assert.strictEqual(proofPosts.length, 1);
+  assert.ok(/does not match the SHA-256 you gave/.test(document.body.textContent) && byId("proof-form"), "a refused proof keeps the form open");
+
+  // success: the hash is sent in lower case, the form closes and the milestone shows its proof
+  proofReply = null;
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  assert.deepStrictEqual(proofPosts[1], { blob_id: BLOB1, sha256: SHA1 });
+  assert.strictEqual(byId("proof-form"), null, "the form closes after a recorded proof");
+  assert.ok(hrefs().includes(L.blobUrl(BLOB1)) && /48 bytes/.test(root.textContent));
+  assert.strictEqual(findBtn(root, "Add the proof"), null, "no milestone still needs a proof");
+
+  // a recorded proof can be replaced; the form can be cancelled
+  await findBtn(root, "Replace the proof").listeners.click(); await tick();
+  assert.ok(/Proof for milestone 0/.test(root.textContent));
+  await cancelProof();
+  assert.strictEqual(byId("proof-form"), null);
+
+  // malformed data from the server is shown as text only: no link, no element, no crash
+  escrowMode = "evil";
+  await findBtn(root, "Replace the proof").listeners.click(); await tick();
+  await cancelProof();
+  assert.ok(root.textContent.includes("<img src=x onerror=alert(1)>"), "shown as plain text");
+  let injected = false; walk(root, (x) => { if (x.tag === "img" && x.attrs && x.attrs.onerror) injected = true; });
+  assert.ok(!injected && !hrefs().some((u) => /onerror|evil\.example/.test(u)));
+  escrowMode = "none";
+  await findBtn(root, "Invoice this").listeners.click(); await tick();
 
   // invoice: PO values are fixed by the server's record, dry run first, then submit
   await findBtn(root, "Invoice this").listeners.click(); await tick();
@@ -150,6 +257,7 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
     const src = fs.readFileSync(__dirname + "/" + f, "utf8");
     assert.ok(!/amount_usdc:\s*String\(po\./.test(src), f + ": no invoice body takes the amount straight from the purchase order");
     assert.ok(!/(amount_usdc|\.value)\s*[:=]\s*["']?0\.01\b/.test(src), f + ": no fixed 0.01 amount");
+    assert.ok(!/\.(innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write\(|\beval\(/.test(src), f + ": data is written with textContent only");
   });
   console.log("PORTAL_SMOKE_OK");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -7,6 +7,7 @@ contract's decision, never a release condition on its own.
 """
 import hashlib
 import json
+from typing import Optional
 import re
 
 from agent import safe_fetch
@@ -28,6 +29,13 @@ def valid_target(owner: str, repo: str, number: int) -> bool:
 def evidence_hash(facts: dict) -> str:
     canonical = json.dumps(facts, sort_keys=True, separators=(",", ":"))
     return "0x" + hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def with_proof(result: dict, proof: Optional[dict]) -> dict:
+    """The evidence for one milestone: the pull request's facts plus the Walrus proof read at decision time (None when the
+    milestone has no proof that verifies). The hash covers both, so a release is bound to the exact blob that was checked."""
+    facts = {**result["facts"], "walrus": proof}
+    return {"facts": facts, "evidence_hash": evidence_hash(facts)}
 
 
 async def github_pr(owner: str, repo: str, number: int) -> dict:

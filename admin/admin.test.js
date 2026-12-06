@@ -17,7 +17,9 @@ const walk = (n, f) => { f(n); (n.children || []).forEach((c) => walk(c, f)); };
 const findBtn = (n, text) => { let hit = null; walk(n, (x) => { if (!hit && x.tag === "button" && x.textContent === text) hit = x; }); return hit; };
 const root = mk("div"), dlg = mk("dialog");
 dlg.close = () => {};
+const dialogs = [];   // the text of every confirmation the admin was shown
 dlg.showModal = () => { // the user presses "Continue to wallet"
+  dialogs.push(dlg.textContent);
   let acts = null; walk(dlg, (x) => { if (x.className === "acts") acts = x; });
   setImmediate(() => acts.children[1].listeners.click());
 };
@@ -28,7 +30,9 @@ const BIZ = process.env.BIZ || null, ACME_CONTRACT = "0x" + "c9".repeat(20);
 if (BIZ) global.location = { search: "?business=" + BIZ };
 let dryMerged = true;
 const ESC = "0x" + "e5".repeat(20);
-let escrowsList = [{ id: 1, address: ESC, chain_ok: true, escrow: { approver: ADMIN, balance_usdc: "1", pending_usdc: "0.8", withdrawable_usdc: "0.2", agent_release_limit_usdc: "0.25", paused: false, contractor: "0x" + "c4".repeat(20),
+const BLOB_A = "XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ", SHA_A = "9b5b790c52ade03409d78b3f6f5a6a941040f10ed42b74d00a7b17387488538d";
+let dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
+let escrowsList = [{ id: 1, address: ESC, chain_ok: true, proofs: [{ index: 0, blob_id: BLOB_A, sha256: SHA_A, size: 48, verified_at: 1796478957, view_url: "https://evil.example/ignored" }], escrow: { approver: ADMIN, balance_usdc: "1", pending_usdc: "0.8", withdrawable_usdc: "0.2", agent_release_limit_usdc: "0.25", paused: false, contractor: "0x" + "c4".repeat(20),
   milestones: [{ index: 0, amount_usdc: "0.1", requirements_hash: "0x" + "11".repeat(32), status: "pending", agent_can_release: true },
                { index: 1, amount_usdc: "0.5", requirements_hash: "0x" + "22".repeat(32), status: "pending", agent_can_release: false },
                { index: 2, amount_usdc: "0.2", requirements_hash: "0x" + "33".repeat(32), status: "released", agent_can_release: false }] } }];
@@ -72,7 +76,7 @@ global.fetch = async (url, opt = {}) => {
     if (path === "/admin/escrows" && method === "GET") return ok({ escrows: escrowsList });
     if (path === "/admin/escrows" && method === "POST") { posts.push({ escrow_registered: JSON.parse(opt.body) }); return ok({ id: 1 }); }
     if (/^\/admin\/escrows\/1\/milestones\/\d+\/decision$/.test(path)) { posts.push({ dry: path, body: JSON.parse(opt.body) }); return ok({ verdict: "release", reason: "The escrow allows it.", evidence_hash: "0x" + "ee".repeat(32),
-      facts: { merged: dryMerged, repo: "acme/app", pr: 7, author: "dev" } }); }
+      facts: { merged: dryMerged, repo: "acme/app", pr: 7, author: "dev", walrus: dryWalrus } }); }
     if (/^\/admin\/escrows\/1\/milestones\/\d+\/release$/.test(path)) { posts.push({ release: path, body: JSON.parse(opt.body) }); return ok({ verdict: "release", reason: "The escrow allows it.", reasoning_hash: "f1".repeat(32),
       sent: true, milestone_status_after: "released", evidence_hash: JSON.parse(opt.body).evidence_hash }); }
     if (path === "/admin/categories" && method === "GET") return ok({ chain_ok: true, categories: [
@@ -235,7 +239,24 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   // escrows tab: register, fund from the owner's wallet, dry run, then release only after a dry run with the same inputs
   await findBtn(root, "Escrows").listeners.click(); await tick();
   assert.ok(/Escrow 0xe5e5/.test(root.textContent) && /Agent release limit/.test(root.textContent) && /No: approver only/.test(root.textContent), "an escrow shows its limit and which milestones the agent may release");
-  assert.ok(/not that the requirements are met/.test(root.textContent), "the page says what a merged pull request is not");
+  assert.ok(/neither shows that the requirements are met/.test(root.textContent), "the page says what a merged pull request and a proof are not");
+  // the Walrus proof state is shown per milestone, before the admin decides (v1.3.4.1)
+  assert.ok(/Walrus proof/.test(root.textContent) && /None: the agent will hold/.test(root.textContent), "a pending milestone with no proof says the agent will hold");
+  {
+    const hs = []; walk(root, (x) => { if (x.tag === "a" && x.attrs.href) hs.push(x.attrs.href); });
+    assert.ok(hs.includes("https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BLOB_A), "the blob link is built from the blob ID");
+    assert.ok(!hs.some((u) => /evil\.example/.test(u)), "the server's view_url is never used as a link");
+    assert.ok(/checked 2026-/.test(root.textContent) && /48 bytes/.test(root.textContent));
+  }
+  // a malformed blob ID from the server is text only: no link, no crash
+  escrowsList[0].proofs[0].blob_id = "<img src=x onerror=alert(1)>";
+  await findBtn(root, "Escrows").listeners.click(); await tick();
+  {
+    const hs = []; walk(root, (x) => { if (x.tag === "a" && x.attrs.href) hs.push(x.attrs.href); });
+    assert.ok(root.textContent.includes("<img src=x onerror=alert(1)>") && !hs.some((u) => /onerror|aggregator/.test(u)), "a malformed blob ID gets text and no link");
+  }
+  escrowsList[0].proofs[0].blob_id = BLOB_A;
+  await findBtn(root, "Escrows").listeners.click(); await tick();
   let ein = {}; walk(root, (x) => { if (x.tag === "input" && x.attrs.placeholder) ein[x.attrs.placeholder] = x; });
   ein["0x..."].value = "nope";
   await findBtn(root, "Register").listeners.click(); await tick(60);
@@ -264,6 +285,15 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   assert.deepStrictEqual(posts.pop(), { dry: "/admin/escrows/1/milestones/0/decision", body: { owner: "acme", repo: "app", pr_number: 7 } });
   assert.ok(/Verdict: release/.test(root.textContent) && /Evidence hash: 0xeeee/.test(root.textContent) && /Nothing was recorded and nothing was sent/.test(root.textContent), "the dry run shows the verdict and the hash and says it wrote nothing");
+  assert.ok(new RegExp("Deliverable proof: Walrus blob " + BLOB_A + ", SHA-256 " + SHA_A + ", 48 bytes").test(root.textContent), "the dry run names the blob that was read again");
+  dryWalrus = null;
+  await findBtn(root, "Dry run").listeners.click(); await tick(60);
+  assert.ok(/No Walrus proof verifies for this milestone, so the agent will hold it/.test(root.textContent), "a dry run without a proof says so");
+  dryWalrus = { kind: "github_pr_merged", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
+  await findBtn(root, "Dry run").listeners.click(); await tick(60);
+  assert.ok(/No Walrus proof verifies for this milestone/.test(root.textContent), "only a walrus_blob fact counts as a proof");
+  dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
+  await findBtn(root, "Dry run").listeners.click(); await tick(60);
   dryMerged = false;
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   assert.ok(/The pull request is not merged/.test(root.textContent), "an unmerged pull request is shown as not merged");
@@ -279,6 +309,8 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   await release().listeners.click(); await tick(200);
   assert.deepStrictEqual(posts.pop(), { release: "/admin/escrows/1/milestones/0/release", body: { evidence_hash: "0x" + "ee".repeat(32), owner: "acme", repo: "app", pr_number: 7 } }, "the release carries the evidence hash the admin was shown");
   assert.strictEqual(calls.filter((c) => c.method === "eth_sendTransaction").length, txBeforeRelease, "the release is the agent's: the admin's wallet sends nothing");
+  const releaseDialog = dialogs.filter((d) => /Record and release|Release a milestone/.test(d)).pop();
+  assert.ok(releaseDialog.includes("Walrus proof: " + BLOB_A + " (SHA-256 " + SHA_A + ")"), "the confirmation names the blob the admin is releasing against");
   assert.ok(/Sent: the milestone now reads released/.test(root.textContent) && /Decision hash: f1f1/.test(root.textContent) && /hash matches its stored record/.test(root.textContent) && /on-chain event found/.test(root.textContent), "the result and the record check are shown");
   await release().listeners.click(); await tick(60);
   assert.ok(!posts.some((p) => p.release), "one dry run allows one release attempt");

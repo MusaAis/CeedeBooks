@@ -1,6 +1,7 @@
 """Phase H3 (v1.3.2.3): the agent's release path for a MilestoneEscrow. The chain, Circle and GitHub are always mocked; the
 commitment hash is also checked against a vector produced by the real contract on a local node."""
 import asyncio
+import hashlib
 import inspect
 
 import aiosqlite
@@ -42,12 +43,18 @@ def snap(**kw):
 MERGED = {"kind": "github_pr_merged", "repo": "acme/app", "pr": 7, "merged": True, "merged_at": "2026-10-20T10:00:00Z",
           "merge_commit_sha": "c" * 40, "base_ref": "main", "author": "dev"}
 OPEN = {**MERGED, "merged": False, "merged_at": None, "merge_commit_sha": None}
+CONTENT = b"CeedeBooks Walrus demo deliverable, milestone 1\n"
+SHA = hashlib.sha256(CONTENT).hexdigest()
+BLOB = "XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ"
+WALRUS = {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT)}
+READY = {**MERGED, "walrus": WALRUS}      # a merged pull request and a verified proof: everything the agent needs
+AGGREGATOR = {"blobs": {BLOB: CONTENT}, "status": 200}   # what the fake Walrus aggregator serves; reset for every test
 
 
 # ---- the agent's verdict (pure)
 
 def test_everything_in_order_is_a_release():
-    a = assess = escrow_release.assess(snap(), 0, MERGED, BIZ)
+    a = assess = escrow_release.assess(snap(), 0, READY, BIZ)
     assert a.verdict == Verdict.RELEASE and all(a.checks.values())
 
 
@@ -77,14 +84,14 @@ def test_the_order_of_reasons_is_pause_then_limit_then_funding_then_evidence():
 
 def test_the_amount_exactly_at_the_limit_is_allowed_and_one_unit_over_is_not():
     s = snap(agent_release_limit_usdc="0.1")
-    assert escrow_release.assess(s, 0, MERGED, BIZ).verdict == Verdict.RELEASE
+    assert escrow_release.assess(s, 0, READY, BIZ).verdict == Verdict.RELEASE
     s["milestones"][0]["amount_usdc"] = "0.100001"
-    assert escrow_release.assess(s, 0, MERGED, BIZ).verdict == Verdict.ESCALATE
+    assert escrow_release.assess(s, 0, READY, BIZ).verdict == Verdict.ESCALATE
 
 
 def test_funding_exactly_equal_to_the_milestone_is_enough():
-    assert escrow_release.assess(snap(balance_usdc="0.1"), 0, MERGED, BIZ).verdict == Verdict.RELEASE
-    assert escrow_release.assess(snap(balance_usdc="0.099999"), 0, MERGED, BIZ).verdict == Verdict.HOLD
+    assert escrow_release.assess(snap(balance_usdc="0.1"), 0, READY, BIZ).verdict == Verdict.RELEASE
+    assert escrow_release.assess(snap(balance_usdc="0.099999"), 0, READY, BIZ).verdict == Verdict.HOLD
 
 
 @pytest.mark.parametrize("index,status", [(2, 409), (5, 404), (-1, 404)])
@@ -99,15 +106,16 @@ def test_an_escrow_whose_agent_is_not_this_businesss_wallet_is_refused():
         escrow_release.assess(snap(agent="0x" + "99" * 20), 0, MERGED, BIZ)
     with pytest.raises(Refused):
         escrow_release.assess(snap(), 0, MERGED, {"agent_address": None})
-    assert escrow_release.assess(snap(agent=HOME_AGENT.upper().replace("0X", "0x")), 0, MERGED, BIZ).verdict == Verdict.RELEASE
+    assert escrow_release.assess(snap(agent=HOME_AGENT.upper().replace("0X", "0x")), 0, READY, BIZ).verdict == Verdict.RELEASE
 
 
 def test_the_reasoning_text_is_code_written_and_carries_the_evidence_facts():
     s = snap()
-    a = escrow_release.assess(s, 0, MERGED, BIZ)
-    text = escrow_release.reasoning_text(ESC, 0, s, a, MERGED, "0x" + "ab" * 32)
+    a = escrow_release.assess(s, 0, READY, BIZ)
+    text = escrow_release.reasoning_text(ESC, 0, s, a, READY, "0x" + "ab" * 32)
     assert ESC in text and "milestone 0" in text and "0.1 USDC" in text and "Verdict: release" in text
-    assert '"merge_commit_sha":"' + "c" * 40 + '"' in text and "not a release condition" in text
+    assert '"merge_commit_sha":"' + "c" * 40 + '"' in text and "neither shows that the requirements are met" in text
+    assert f"Walrus blob {BLOB} with SHA-256 {SHA}" in text and f'"blob_id":"{BLOB}"' in text
     assert "0x" + "11" * 32 in text and "0x" + "ab" * 32 in text
 
 
@@ -302,6 +310,9 @@ def _github(monkeypatch, facts=None, status=200):
 
     def serve(request):
         sent.append(str(request.url))
+        if request.url.host == "aggregator.walrus-testnet.walrus.space":
+            blob = AGGREGATOR["blobs"].get(request.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(AGGREGATOR["status"] if AGGREGATOR["status"] != 200 else (200 if blob is not None else 404), content=blob or b"")
         if status != 200:
             return httpx.Response(status, json={})
         data = {"number": 7, "merged": True, "merged_at": "2026-10-20T10:00:00Z", "merge_commit_sha": "c" * 40,
@@ -317,11 +328,14 @@ def _github(monkeypatch, facts=None, status=200):
     return sent
 
 
-def _setup(client, monkeypatch, **kw):
+def _setup(client, monkeypatch, proof=True, **kw):
     h = _bearer(client)
     esc = fake(ESC, **kw)
     r = client.post("/admin/escrows", json={"address": ESC}, headers=h)
     assert r.status_code == 200, r.text
+    AGGREGATOR.update(blobs={BLOB: CONTENT}, status=200)
+    if proof:   # the contractor's verified proof of milestone 0 (the route that records it is tested in test_walrus)
+        assert asyncio.run(models.set_milestone_proof(1, r.json()["id"], 0, 1, BLOB, SHA, len(CONTENT))) == "ok"
     wire = Wire(monkeypatch)
 
     def landed(sig, params):  # a release that goes through changes what the escrow reads back
@@ -752,3 +766,237 @@ def test_a_second_escrow_of_the_same_business_has_its_own_list(client, monkeypat
     assert client.post("/admin/escrows", json={"address": other}, headers=h).status_code == 200
     assert client.get(f"/escrows/{other}/decisions").json()["decisions"] == []
     assert len(client.get(f"/escrows/{ESC}/decisions").json()["decisions"]) == 3
+
+
+# ---- W2 (v1.3.4): a verified Walrus proof is required before the agent releases
+
+OTHER_BLOB = "B" * 43
+
+
+def test_no_proof_is_a_hold_even_with_a_merged_pull_request():
+    a = escrow_release.assess(snap(), 0, MERGED, BIZ)
+    assert a.verdict == Verdict.HOLD and a.checks["walrus_proof_verified"] is False and "No Walrus proof" in a.reason
+    assert a.checks["evidence_pr_merged"] is True
+
+
+@pytest.mark.parametrize("proof", [None, {}, {"kind": "github_pr_merged"}, "walrus_blob", True, [WALRUS], {"blob_id": BLOB}])
+def test_only_a_walrus_blob_fact_counts_as_a_proof(proof):
+    a = escrow_release.assess(snap(), 0, {**MERGED, "walrus": proof}, BIZ)
+    assert a.verdict == Verdict.HOLD and a.checks["walrus_proof_verified"] is False
+
+
+def test_an_unmerged_pull_request_is_still_reported_before_a_missing_proof():
+    a = escrow_release.assess(snap(), 0, {**OPEN, "walrus": None}, BIZ)
+    assert a.verdict == Verdict.HOLD and "not merged" in a.reason
+    assert escrow_release.assess(snap(), 0, {**OPEN, "walrus": WALRUS}, BIZ).verdict == Verdict.HOLD
+
+
+def test_a_proof_never_turns_a_pause_a_low_balance_or_a_limit_into_a_release():
+    assert escrow_release.assess(snap(paused=True), 0, READY, BIZ).verdict == Verdict.HOLD
+    assert escrow_release.assess(snap(balance_usdc="0"), 0, READY, BIZ).verdict == Verdict.HOLD
+    assert escrow_release.assess(snap(), 1, READY, BIZ).verdict == Verdict.ESCALATE      # above the limit: the approver decides, proof or not
+    assert escrow_release.assess(snap(), 1, MERGED, BIZ).verdict == Verdict.ESCALATE
+
+
+def test_the_evidence_hash_covers_the_blob_and_its_hash():
+    from agent import evidence
+    base = {"facts": MERGED, "evidence_hash": evidence.evidence_hash(MERGED)}
+    with_blob = evidence.with_proof(base, WALRUS)
+    assert with_blob["facts"] == READY and with_blob["evidence_hash"] == evidence.evidence_hash(READY)
+    hashes = {evidence.with_proof(base, p)["evidence_hash"] for p in
+              (None, WALRUS, {**WALRUS, "blob_id": OTHER_BLOB}, {**WALRUS, "sha256": "0" * 64}, {**WALRUS, "size": 1})}
+    assert len(hashes) == 5
+    assert base["facts"] == MERGED     # the pull request's own facts are not changed in place
+
+
+def test_the_dry_run_re_reads_the_blob_and_reports_the_proof(client, monkeypatch):
+    from agent import evidence
+    h, eid, esc, wire = _setup(client, monkeypatch)
+    sent = _github(monkeypatch)
+    b = _dry(client, h, eid).json()
+    assert b["verdict"] == "release" and b["checks"]["walrus_proof_verified"] is True and b["facts"]["walrus"] == WALRUS
+    assert b["evidence_hash"] == evidence.evidence_hash(b["facts"])
+    assert sent.count(f"https://aggregator.walrus-testnet.walrus.space/v1/blobs/{BLOB}") == 1
+    assert wire.calls == [] and _audit() == []
+
+
+def test_no_proof_means_a_recorded_hold_and_nothing_is_sent(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    sent = _github(monkeypatch)
+    dry = _dry(client, h, eid).json()
+    assert dry["verdict"] == "hold" and dry["checks"]["walrus_proof_verified"] is False and dry["facts"]["walrus"] is None
+    assert not any("aggregator" in u for u in sent)           # nothing stored, so nothing to read
+    r = _release(client, h, eid, evidence_hash=dry["evidence_hash"]).json()
+    assert r["verdict"] == "hold" and r["sent"] is False and wire.calls == []
+    row = _audit()[0]
+    assert row["action"] == "ESCROW_HELD" and "No Walrus proof of the deliverable verified" in row["reasoning"] and '"walrus":null' in row["reasoning"]
+
+
+def test_a_release_records_the_blob_in_the_signed_reasoning(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch)
+    _github(monkeypatch)
+    ev = _dry(client, h, eid).json()["evidence_hash"]
+    b = _release(client, h, eid, evidence_hash=ev).json()
+    assert b["sent"] is True and b["verdict"] == "release"
+    row = _audit()[0]
+    assert f"Walrus blob {BLOB} with SHA-256 {SHA}" in row["reasoning"] and ev in row["reasoning"]
+    assert wire.calls[1][3][1] == ev        # the evidence hash on the chain is the one over the facts that name the blob
+
+
+def test_a_blob_that_changed_after_the_proof_was_recorded_is_a_hold(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch)
+    _github(monkeypatch)
+    AGGREGATOR["blobs"][BLOB] = CONTENT + b"changed"
+    dry = _dry(client, h, eid).json()
+    assert dry["verdict"] == "hold" and dry["checks"]["walrus_proof_verified"] is False and dry["facts"]["walrus"] is None
+    r = _release(client, h, eid, evidence_hash=dry["evidence_hash"]).json()
+    assert r["verdict"] == "hold" and wire.calls == []
+
+
+@pytest.mark.parametrize("status", [404, 503])
+def test_a_blob_that_cannot_be_read_decides_nothing(client, monkeypatch, status):
+    h, eid, esc, wire = _setup(client, monkeypatch)
+    _github(monkeypatch)
+    if status == 404:
+        AGGREGATOR["blobs"].clear()
+    else:
+        AGGREGATOR["status"] = 503
+    assert _dry(client, h, eid).status_code == 502
+    assert _release(client, h, eid, evidence_hash="0x" + "ab" * 32).status_code == 502
+    assert wire.calls == [] and _audit() == []
+    assert client.get(f"/admin/escrows/{eid}/releases", headers=h).json()["releases"] == []
+
+
+def test_a_proof_replaced_after_the_dry_run_makes_the_release_ask_again(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch)
+    _github(monkeypatch)
+    ev = _dry(client, h, eid).json()["evidence_hash"]
+    AGGREGATOR["blobs"][OTHER_BLOB] = b"a different deliverable"
+    assert asyncio.run(models.set_milestone_proof(1, eid, 0, 1, OTHER_BLOB, hashlib.sha256(b"a different deliverable").hexdigest(), 23)) == "ok"
+    r = _release(client, h, eid, evidence_hash=ev)
+    assert r.status_code == 409 and "Walrus proof changed" in r.json()["detail"]
+    assert wire.calls == [] and _audit() == []
+    assert _release(client, h, eid, evidence_hash=_dry(client, h, eid).json()["evidence_hash"]).json()["verdict"] == "release"
+
+
+def test_the_proof_of_another_milestone_or_escrow_does_not_count(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    _github(monkeypatch)
+    assert asyncio.run(models.set_milestone_proof(1, eid, 1, 1, BLOB, SHA, len(CONTENT))) == "ok"      # milestone 1, not 0
+    assert _dry(client, h, eid, 0).json()["verdict"] == "hold"
+    assert asyncio.run(models.set_milestone_proof(1, eid + 1, 0, 1, OTHER_BLOB, SHA, len(CONTENT))) == "ok"   # another escrow's milestone 0
+    assert _dry(client, h, eid, 0).json()["verdict"] == "hold"
+
+
+def test_each_milestone_needs_its_own_proof_even_when_both_are_inside_the_limit(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, agent_release_limit_usdc="1")
+    _github(monkeypatch)
+    assert _dry(client, h, eid, 0).json()["verdict"] == "release"        # milestone 0 has the seeded proof
+    assert _dry(client, h, eid, 1).json()["verdict"] == "hold"           # milestone 1 has none: the proof of 0 does not cover it
+    AGGREGATOR["blobs"][OTHER_BLOB] = b"second"
+    assert asyncio.run(models.set_milestone_proof(1, eid, 1, 1, OTHER_BLOB, hashlib.sha256(b"second").hexdigest(), 6)) == "ok"
+    second = _dry(client, h, eid, 1).json()
+    assert second["verdict"] == "release" and second["facts"]["walrus"]["blob_id"] == OTHER_BLOB
+
+
+def test_a_proof_row_of_another_business_never_counts_for_this_businesss_escrow(client, monkeypatch):
+    esc2_address = "0x" + "e2" * 20
+    _github(monkeypatch)
+
+    async def add_acme():
+        async with aiosqlite.connect(config.db_path) as db:
+            await db.execute(
+                "INSERT INTO businesses (name, slug, enforcer_address, approver_address, agent_address, contract_version, status, created_at) "
+                "VALUES ('Acme', 'acme', ?, ?, ?, 2, 'active', 0)", (ACME, ADMIN_2.address, ACME_AGENT))
+            await db.commit()
+    asyncio.run(add_acme())
+    fake(esc2_address, agent=ACME_AGENT, approver=ADMIN_2.address)
+    h2 = _bearer(client, ADMIN_2, "acme")
+    r = client.post("/admin/escrows", json={"address": esc2_address}, headers=h2)
+    assert r.status_code == 200, r.text
+    eid2 = r.json()["id"]
+    AGGREGATOR.update(blobs={BLOB: CONTENT}, status=200)
+    # a stray proof row filed under business 1 for business 2's escrow: it must not be read when business 2 decides
+    assert asyncio.run(models.set_milestone_proof(1, eid2, 0, 1, BLOB, SHA, len(CONTENT))) == "ok"
+    dry = _dry(client, h2, eid2).json()
+    assert dry["verdict"] == "hold" and dry["checks"]["walrus_proof_verified"] is False and dry["facts"]["walrus"] is None
+    assert asyncio.run(models.set_milestone_proof(2, eid2, 0, 1, BLOB, SHA, len(CONTENT))) == "ok"     # its own row does count
+    assert _dry(client, h2, eid2).json()["verdict"] == "release"
+
+
+# ---- W3 (v1.3.4.1): the admin list and the public page carry the proofs
+
+def _proof_row(eid, index, blob=BLOB, sha=SHA, business=1):
+    assert asyncio.run(models.set_milestone_proof(business, eid, index, 1, blob, sha, len(CONTENT))) == "ok"
+
+
+def test_the_admin_escrow_list_and_detail_carry_the_recorded_proofs(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    assert client.get("/admin/escrows", headers=h).json()["escrows"][0]["proofs"] == []
+    _proof_row(eid, 0)
+    for body in (client.get("/admin/escrows", headers=h).json()["escrows"][0], client.get(f"/admin/escrows/{eid}", headers=h).json()):
+        assert [p["index"] for p in body["proofs"]] == [0]
+        p = body["proofs"][0]
+        assert set(p) == {"index", "blob_id", "sha256", "size", "verified_at", "view_url"} and p["blob_id"] == BLOB
+        assert p["view_url"] == f"https://aggregator.walrus-testnet.walrus.space/v1/blobs/{BLOB}"
+
+
+def test_another_business_admin_never_sees_this_escrows_proofs(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch)
+
+    async def add_acme():
+        async with aiosqlite.connect(config.db_path) as db:
+            await db.execute(
+                "INSERT INTO businesses (name, slug, enforcer_address, approver_address, agent_address, contract_version, status, created_at) "
+                "VALUES ('Acme', 'acme', ?, ?, ?, 2, 'active', 0)", (ACME, ADMIN_2.address, ACME_AGENT))
+            await db.commit()
+    asyncio.run(add_acme())
+    h2 = _bearer(client, ADMIN_2, "acme")
+    assert client.get("/admin/escrows", headers=h2).json()["escrows"] == []
+    assert client.get(f"/admin/escrows/{eid}", headers=h2).status_code == 404
+
+
+def test_the_public_proofs_list_only_released_milestones_and_needs_no_key(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    _proof_row(eid, 0)                                                    # pending on the chain: not listed
+    _proof_row(eid, 2, blob="C" * 43, sha="1" * 64)                      # released on the chain (see snap): listed
+    r = client.get(f"/escrows/{ESC}/proofs")
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert b["address"] == ESC and b["business"] == "ceedebooks" and b["chain_ok"] is True
+    assert [p["milestone"] for p in b["proofs"]] == [2]
+    assert set(b["proofs"][0]) == {"milestone", "blob_id", "sha256", "size", "verified_at", "view_url"} and b["proofs"][0]["blob_id"] == "C" * 43
+    assert client.get(f"/escrows/{ESC.upper().replace('0X', '0x')}/proofs").status_code == 200
+    assert client.get("/escrows/0x" + "00" * 20 + "/proofs").status_code == 404
+    assert client.get("/escrows/nope/proofs").status_code == 422
+
+
+def test_the_public_proofs_say_so_when_the_chain_cannot_be_read(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    _proof_row(eid, 2, blob="C" * 43, sha="1" * 64)
+    esc.broken = True
+    main._escrow_cache.clear()
+    assert client.get(f"/escrows/{ESC}/proofs").json() == {"address": ESC, "business": "ceedebooks", "chain_ok": False, "proofs": []}
+
+
+def test_proof_rows_filed_under_another_business_are_not_shown_for_an_escrow_of_this_one(client, monkeypatch):
+    esc2_address = "0x" + "e2" * 20
+
+    async def add_acme():
+        async with aiosqlite.connect(config.db_path) as db:
+            await db.execute(
+                "INSERT INTO businesses (name, slug, enforcer_address, approver_address, agent_address, contract_version, status, created_at) "
+                "VALUES ('Acme', 'acme', ?, ?, ?, 2, 'active', 0)", (ACME, ADMIN_2.address, ACME_AGENT))
+            await db.commit()
+    asyncio.run(add_acme())
+    fake(esc2_address, agent=ACME_AGENT, approver=ADMIN_2.address)
+    h2 = _bearer(client, ADMIN_2, "acme")
+    eid2 = client.post("/admin/escrows", json={"address": esc2_address}, headers=h2).json()["id"]
+    _proof_row(eid2, 0, business=1)                                        # stray rows filed under business 1
+    _proof_row(eid2, 2, blob="C" * 43, sha="1" * 64, business=1)
+    assert client.get("/admin/escrows", headers=h2).json()["escrows"][0]["proofs"] == []
+    assert client.get(f"/admin/escrows/{eid2}", headers=h2).json()["proofs"] == []
+    assert client.get(f"/escrows/{esc2_address}/proofs").json()["proofs"] == []
+    _proof_row(eid2, 2, blob="D" * 43, sha="2" * 64, business=2)           # its own row is shown
+    assert [p["blob_id"] for p in client.get(f"/escrows/{esc2_address}/proofs").json()["proofs"]] == ["D" * 43]
+    assert [p["index"] for p in client.get(f"/admin/escrows/{eid2}", headers=h2).json()["proofs"]] == [2]

@@ -12,7 +12,8 @@ ceedebooks/
 │   ├── gateway.py          # read-only Circle Gateway balance of an agent wallet (v1.2.10)
 │   ├── figures.py          # code-written figures for model text: placeholders, no digits of its own (v1.3.0)
 │   ├── safe_fetch.py       # fetches one allowlisted https JSON document: public addresses only, no redirects, size and time caps (v1.3.2.1)
-│   ├── evidence.py         # a GitHub pull request turned into facts and an evidence hash (v1.3.2.1)
+│   ├── evidence.py         # a GitHub pull request turned into facts and an evidence hash; with the Walrus proof added (v1.3.2.1, v1.3.4)
+│   ├── walrus.py           # reads a milestone proof from the Walrus aggregator and checks its SHA-256; no key, no CLI (v1.3.4)
 │   ├── escrow_chain.py     # read-only view of a MilestoneEscrow contract and the registration checks (v1.3.2.1)
 │   ├── earned.py           # earned vendors: the streak rule, graduation and revocation records (they pay nothing)
 │   ├── vendor_trust.py     # each vendor's streak, graduated state, autopay state and revocations from the audit records; read only (v1.3.3.2)
@@ -53,6 +54,7 @@ ceedebooks/
 │       ├── test_check_docs.py
 │       ├── test_health_watch.py
 │       ├── test_escrow_release.py
+│       ├── test_walrus.py
 │       ├── test_relabel.py
 │       └── test_red_team.py
 ├── backend/

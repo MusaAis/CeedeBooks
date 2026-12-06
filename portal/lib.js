@@ -31,6 +31,30 @@
     if (t.length < 1 || t.length > 64) throw new Error("Enter an invoice number of 1 to 64 characters.");
     return t;
   }
+  // ---- Walrus proof of a milestone's deliverable (v1.3.4.1). Mirrors the server's rules; the server decides.
+  var MAX_PROOF_BYTES = 1048576;
+  var AGGREGATOR = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
+  function cleanBlobId(text) {
+    var t = String(text || "").trim();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(t)) throw new Error("The blob ID is 43 characters (letters, digits, - and _). Morse prints it as blobId.");
+    return t;
+  }
+  // A file the server will read: not empty, at most 1 MiB. Checked here only to save a failed request.
+  function checkProofFile(size) {
+    if (!size) throw new Error("That file is empty.");
+    if (size > MAX_PROOF_BYTES) throw new Error("That file is over 1 MiB. The server reads at most 1 MiB, so it cannot verify it.");
+    return size;
+  }
+  // The link to read a blob is built here from the blob ID, never taken from the server's answer.
+  function blobUrl(blobId) { return AGGREGATOR + cleanBlobId(blobId); }
+  // What one milestone shows: a chip, whether a proof can be added now, and a line of explanation.
+  function milestoneState(m) {
+    if (m.status === "released") return { chip: ["ok", "Released"], canProve: false, note: m.proof ? "Paid. The proof below was recorded." : "Paid." };
+    if (m.status === "pending") return m.proof
+      ? { chip: ["ok", "Proof recorded"], canProve: true, note: "The agent can release this milestone when its other checks pass. You can replace the proof until a release starts." }
+      : { chip: ["warn", "Proof needed"], canProve: true, note: "The agent will not release this milestone until a proof of the deliverable is recorded." };
+    return { chip: ["bad", String(m.status).charAt(0).toUpperCase() + String(m.status).slice(1)], canProve: false, note: "This milestone is closed." };
+  }
   var OUTCOMES = {
     pay: ["ok", "Would be paid now"], hold: ["warn", "Would be held"], escalate: ["warn", "Would be sent to the admin for review"],
     already_paid: ["bad", "This invoice number was already paid"]
@@ -79,7 +103,8 @@
   }
   var api = { CONFIG: CONFIG, usdcToUnits: usdcToUnits, validateLimits: validateLimits, createBusinessData: createBusinessData,
               SEL_CREATE_BUSINESS: SEL_CREATE_BUSINESS, cleanSlug: cleanSlug, short: short, utf8Hex: utf8Hex, sha256Hex: sha256Hex, cleanDocHash: cleanDocHash, cleanAmount: cleanAmount,
-              cleanInvoiceNumber: cleanInvoiceNumber, describeOutcome: describeOutcome };
+              cleanInvoiceNumber: cleanInvoiceNumber, describeOutcome: describeOutcome,
+              cleanBlobId: cleanBlobId, checkProofFile: checkProofFile, blobUrl: blobUrl, milestoneState: milestoneState, MAX_PROOF_BYTES: MAX_PROOF_BYTES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.CeedePortalLib = api;
 })(typeof window !== "undefined" ? window : globalThis);

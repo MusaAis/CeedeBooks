@@ -84,7 +84,7 @@ def _peer_ip(response) -> Optional[str]:
     return str(addr[0]) if addr else None
 
 
-async def _get(url: str, headers: dict):
+async def _get_bytes(url: str, headers: dict, max_bytes: int) -> bytes:
     # trust_env=False: a proxy set in the environment must not stand between us and the address we check
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=_transport, follow_redirects=False, trust_env=False) as client:
         async with client.stream("GET", url, headers=headers) as response:
@@ -96,21 +96,17 @@ async def _get(url: str, headers: dict):
             if response.status_code != 200:
                 raise FetchFailed(f"The host answered {response.status_code}")
             declared = response.headers.get("content-length")
-            if declared is not None and (not declared.isdigit() or int(declared) > MAX_BYTES):
+            if declared is not None and (not declared.isdigit() or int(declared) > max_bytes):
                 raise FetchRefused("The answer is too large")
             body = bytearray()
             async for chunk in response.aiter_bytes():
                 body.extend(chunk)
-                if len(body) > MAX_BYTES:
+                if len(body) > max_bytes:
                     raise FetchRefused("The answer is too large")
-    try:
-        return json.loads(bytes(body))
-    except ValueError:
-        raise FetchFailed("The answer is not JSON")
+    return bytes(body)
 
 
-async def fetch_json(url: str, allowed_hosts, headers: Optional[dict] = None):
-    """GET one JSON document from an allowlisted https host. Raises FetchRefused (a rule) or FetchFailed (a bad answer)."""
+async def _fetch(url: str, allowed_hosts, headers: Optional[dict], max_bytes: int) -> bytes:
     host = check_url(url, allowed_hosts)
     try:
         addresses = await asyncio.wait_for(_resolve(host), TIMEOUT_SECONDS)
@@ -119,8 +115,22 @@ async def fetch_json(url: str, allowed_hosts, headers: Optional[dict] = None):
     if not addresses or not all(is_public_ip(a) for a in addresses):
         raise FetchRefused("The host does not resolve to public addresses only")
     try:
-        return await asyncio.wait_for(_get(url, headers or {}), TIMEOUT_SECONDS)
+        return await asyncio.wait_for(_get_bytes(url, headers or {}, max_bytes), TIMEOUT_SECONDS)
     except asyncio.TimeoutError:
         raise FetchFailed("The host took too long")
     except httpx.HTTPError:
         raise FetchFailed("The host could not be reached")
+
+
+async def fetch_json(url: str, allowed_hosts, headers: Optional[dict] = None):
+    """GET one JSON document from an allowlisted https host. Raises FetchRefused (a rule) or FetchFailed (a bad answer)."""
+    body = await _fetch(url, allowed_hosts, headers, MAX_BYTES)
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise FetchFailed("The answer is not JSON")
+
+
+async def fetch_bytes(url: str, allowed_hosts, max_bytes: int, headers: Optional[dict] = None) -> bytes:
+    """GET one document of any type, at most `max_bytes`, from an allowlisted https host. Same rules as fetch_json."""
+    return await _fetch(url, allowed_hosts, headers, max_bytes)

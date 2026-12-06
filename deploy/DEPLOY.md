@@ -63,6 +63,31 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v1.3.4.2 (the first live run, documents only)
+
+Nothing to deploy: no code, route, schema, contract or environment change. `git pull` is enough; no restart is needed. If your `ARC_TESTNET_RPC_URL` points at an endpoint that has stalled, see the [rollout record](../docs/rollouts/2026-12-06-walrus-proof-live.md).
+
+## Upgrading to v1.3.4.1 (the proof shown)
+
+Two new read routes and three front ends. No contract, ledger, schema, environment or hash-format change. Deploy v1.3.4 first (its step 2 to 4), then:
+
+1. Extract the files and run `pytest agent/tests/` with the CI placeholder variables (867 tests) and, after `forge build`, `node portal/portal.test.js`, `node admin/admin.test.js` and `node site/verify.test.js`.
+2. Restart the API: `sudo systemctl restart ceedebooks-api` and wait 15 seconds. Check the public route: `curl -s https://api.ceedebooks.xyz/escrows | head -c 300`, then `curl -s https://api.ceedebooks.xyz/escrows/<an escrow address from that list>/proofs` (expect JSON with `proofs`).
+3. Re-copy the three front ends with the file lists in the sections above for the proof page, the admin site and the portal (`site/`, `admin/`, `portal/`), then hard-refresh each.
+
+To go back: check out v1.3.4, restart the API and re-copy the three front ends.
+
+## Upgrading to v1.3.4 (Walrus proofs and the release gate)
+
+One new vendor route, one new module (`agent/walrus.py`), one new table (`milestone_proofs`, created when the API starts) and a change in the agent's release path. No contract, ledger, environment or hash-format change. The server needs outbound https to `aggregator.walrus-testnet.walrus.space` and holds no Sui key. After this release the agent no longer releases a milestone on a merged pull request alone: the contractor's proof must verify too.
+
+1. Back up: `mkdir -p ~/backups && cp ceedebooks.db ~/backups/ceedebooks.db.pre-1.3.4` (from `~/ceedebooks`; outside the repo folder).
+2. Extract the files and run `pytest agent/tests/` with the CI placeholder variables (855 tests). No Node file changed.
+3. Restart the API: `sudo systemctl restart ceedebooks-api` and wait 15 seconds. Check the table exists: `sqlite3 ceedebooks.db ".schema milestone_proofs"` (expect a `CREATE TABLE` with `blob_id` and `sha256`). Check the route needs a session: `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api.ceedebooks.xyz/vendor/escrows/1/milestones/0/proof` (expect 401).
+4. Check the server can read Walrus: `curl -s -o /dev/null -w '%{http_code}\n' https://aggregator.walrus-testnet.walrus.space/v1/blobs/XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ` (expect 200 while the demo blob is stored; see [`docs/walrus.md`](../docs/walrus.md)).
+
+To go back: check out the previous tag and restart the API. The table stays and is harmless. Escrow releases by the agent then need only the merged pull request again.
+
 ## Upgrading to v1.3.3.4 (the health watch)
 
 A new script (`scripts/health_watch.py`) and two systemd units. No API change, so the API needs no restart; no schema, contract or ledger change.

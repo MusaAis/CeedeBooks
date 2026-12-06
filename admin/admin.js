@@ -396,6 +396,21 @@
     return box;
   }
 
+  // The Walrus proof of a deliverable (v1.3.4.1). The link is built here from the blob ID; a malformed ID gets text and no link.
+  var WALRUS_BLOBS = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
+  function blobHref(id) { return typeof id === "string" && /^[A-Za-z0-9_-]{43}$/.test(id) ? WALRUS_BLOBS + id : null; }
+  function proofCell(m, proof) {
+    if (!proof) return m.status === "pending" ? h("span", { class: "note" }, ["None: the agent will hold"]) : "";
+    var href = blobHref(proof.blob_id);
+    return h("span", null, [href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, [W.short(proof.blob_id)]) : h("span", { class: "mono" }, [String(proof.blob_id)]),
+      h("span", { class: "note" }, [" \u00B7 SHA-256 " + W.short(proof.sha256) + " \u00B7 " + proof.size + " bytes \u00B7 checked " + when(proof.verified_at)])]);
+  }
+  function proofLine(w) {
+    return w && typeof w === "object" && w.kind === "walrus_blob"
+      ? "Deliverable proof: Walrus blob " + w.blob_id + ", SHA-256 " + w.sha256 + ", " + w.size + " bytes (read again just now)."
+      : "No Walrus proof verifies for this milestone, so the agent will hold it.";
+  }
+
   // ---------- escrows: one panel per registered escrow. The chain is the source of truth; an unreadable chain is said, never shown as zero.
   function escrowPanel(e) {
     var s = e.escrow;
@@ -405,9 +420,11 @@
     box.appendChild(h("div", { class: "cards" }, [
       card("Balance", usdc(s.balance_usdc)), card("Reserved for pending milestones", usdc(s.pending_usdc)),
       card("Agent release limit", usdc(s.agent_release_limit_usdc)), card("State", s.paused ? "PAUSED" : "Active")]));
-    box.appendChild(table(["#", "Amount", "Status", "Agent may release", "Requirements hash"], s.milestones.map(function (m) {
+    var proofs = {};
+    (e.proofs || []).forEach(function (p) { proofs[p.index] = p; });
+    box.appendChild(table(["#", "Amount", "Status", "Agent may release", "Walrus proof", "Requirements hash"], s.milestones.map(function (m) {
       return [String(m.index), usdc(m.amount_usdc), chip(m.status, m.status === "released" ? "ok" : m.status === "rejected" ? "bad" : "warn"),
-        m.status === "pending" ? (m.agent_can_release ? "Yes" : "No: approver only") : "", W.short(m.requirements_hash)];
+        m.status === "pending" ? (m.agent_can_release ? "Yes" : "No: approver only") : "", proofCell(m, proofs[m.index]), W.short(m.requirements_hash)];
     })));
     var amount = h("input", { inputmode: "decimal", autocomplete: "off", placeholder: "0.5" });
     box.appendChild(h("div", null, [h("h4", null, ["Add funds"]),
@@ -446,14 +463,14 @@
         h("button", { class: "btn ghost", onclick: guard(async function () {
           var idx = Number(sel.value), body = target();
           var r = await api(base(idx) + "/decision", { method: "POST", body: body });
-          last = { index: idx, body: body, evidence_hash: r.evidence_hash, verdict: r.verdict };
-          say2(["Verdict: " + r.verdict + ". " + r.reason, "The pull request is " + (r.facts.merged ? "merged" : "not merged") + " (" + r.facts.repo + " #" + r.facts.pr + " by " + r.facts.author + ").", "Evidence hash: " + r.evidence_hash, "Nothing was recorded and nothing was sent."]);
+          last = { index: idx, body: body, evidence_hash: r.evidence_hash, verdict: r.verdict, proof: r.facts.walrus || null };
+          say2(["Verdict: " + r.verdict + ". " + r.reason, "The pull request is " + (r.facts.merged ? "merged" : "not merged") + " (" + r.facts.repo + " #" + r.facts.pr + " by " + r.facts.author + ").", proofLine(r.facts.walrus), "Evidence hash: " + r.evidence_hash, "Nothing was recorded and nothing was sent."]);
         }) }, ["Dry run"]),
         h("button", { class: "btn", onclick: guard(async function () {
           var idx = Number(sel.value), body = target();
           if (!last || !same(last, { index: idx, body: body })) throw new Error("Run the dry run first, with this milestone and this pull request.");
           var m = s.milestones[idx];
-          if (!(await confirmAction("Release a milestone", ["Milestone #" + idx + ": " + usdc(m.amount_usdc) + " to the contractor " + s.contractor, "Evidence: " + last.evidence_hash, "Dry-run verdict: " + last.verdict,
+          if (!(await confirmAction("Release a milestone", ["Milestone #" + idx + ": " + usdc(m.amount_usdc) + " to the contractor " + s.contractor, "Evidence: " + last.evidence_hash, last.proof ? "Walrus proof: " + last.proof.blob_id + " (SHA-256 " + last.proof.sha256 + ")" : "Walrus proof: none, so the verdict cannot be release", "Dry-run verdict: " + last.verdict,
             "The decision is recorded in the signed ledger first. If the verdict is release, the agent wallet then sends two transactions: commit, then release. The contract re-checks everything.", "Hold and escalate verdicts are recorded and send nothing."], "Record and release"))) return;
           say("Recording the decision and sending the release. This can take a minute...");
           var r = await api(base(idx) + "/release", { method: "POST", body: Object.assign({ evidence_hash: last.evidence_hash }, body) });
@@ -861,7 +878,7 @@
 
     escrows: async function () {
       var wrap = h("div", null, [h("h2", null, ["Escrows"]),
-        h("p", { class: "note" }, ["Milestone escrows for contractor jobs. The agent releases a milestone only when you run the dry run with the pull request that shows the work and then press Release. Anything above an escrow's agent limit can only be released by the approver from their own wallet. A merged pull request shows that code was merged, not that the requirements are met."])]);
+        h("p", { class: "note" }, ["Milestone escrows for contractor jobs. The agent releases a milestone only when the contractor has recorded a Walrus proof of the deliverable and you run the dry run with the pull request that shows the work, then press Release. Anything above an escrow's agent limit can only be released by the approver from their own wallet. A merged pull request shows that code was merged, and a Walrus proof shows that a file with those bytes was stored; neither shows that the requirements are met."])]);
       var addr = h("input", { id: "escrow-address", autocomplete: "off", placeholder: "0x..." });
       wrap.appendChild(h("div", { class: "panel" }, [
         h("h3", null, ["Register an escrow"]),

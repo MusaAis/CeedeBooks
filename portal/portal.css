@@ -121,6 +121,17 @@ input::placeholder{color:#8a93b5}
 .verdict a{color:inherit;font-weight:600}
 .hint{color:var(--mut);font-size:.88rem}
 
+/* escrow milestones and the proof form (v1.3.4.1) */
+#escrows .po{margin-top:.8rem}
+.ms{display:grid;gap:.4rem;border-top:1px solid var(--line);padding-top:.7rem}
+.ms .t{display:flex;align-items:baseline;gap:.7rem;flex-wrap:wrap}
+.ms .m{color:var(--mut);font-size:.92rem}
+.proof{display:grid;gap:.3rem;background:var(--frost,rgba(0,0,0,.03));border-radius:10px;padding:.65rem .8rem;font-size:.9rem}
+.kv{display:grid;gap:.1rem}
+.kv span:first-child{color:var(--mut);font-size:.8rem}
+.kv code,.hint code{font:600 .8rem var(--mono);overflow-wrap:anywhere;word-break:break-all}
+#proof-form{scroll-margin-top:4.6rem}
+
 /* invoices */
 .feed{display:grid;gap:.6rem}
 .item{display:grid;grid-template-columns:auto 1fr auto;gap:.2rem .8rem;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:.7rem .85rem}
