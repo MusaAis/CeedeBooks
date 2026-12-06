@@ -32,9 +32,9 @@ Most small businesses pay bills from a spreadsheet, a chat thread and a bank app
 | Admin site (wallet sign-in) | [admin.ceedebooks.xyz](https://admin.ceedebooks.xyz) |
 | Vendor portal and business registration | [portal.ceedebooks.xyz](https://portal.ceedebooks.xyz), [registration](https://portal.ceedebooks.xyz/business.html) |
 | Agent manifest | [`/.well-known/agent.json`](https://api.ceedebooks.xyz/.well-known/agent.json) |
-| Status | **v1.3.4.2**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
+| Status | **v1.3.4.3**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
 
-Everything runs on testnet. Two businesses exist and both are ours; no outside business or paying user yet. The limits are in the [trust model](docs/trust-model.md).
+Everything runs on testnet with test USDC. The limits are in the [trust model](docs/trust-model.md).
 
 ## Quick start
 

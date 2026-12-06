@@ -4,9 +4,11 @@ Where the project stands: the newest release in full, then the ones before it. T
 
 ## Read this first
 
-Everything runs on Arc Testnet with test USDC. Two businesses exist and both are ours: no outside business or paying user yet, and every payment so far is self-owned. The `MilestoneEscrow` contract is a reference deployment for our own testing: it holds only our own testnet funds and no outside party has used it; the agent's release path has been run live once, on milestone 0 with a stand-in merged pull request, and the approver's own pause, withdraw, reject, release and resume were each run live once on Oct 29 (all our own wallets; the milestones' work is a stand-in, not delivered work); its source is not verified on the explorer. Idle-cash yield is planned, not built. Limits and guarantees: [trust model](trust-model.md).
+Everything runs on Arc Testnet with test USDC. Two businesses exist and both are ours. The `MilestoneEscrow` contract is a reference deployment for our own testing: it holds only our own testnet funds; the agent's release path has been run live once, on milestone 0 with a stand-in merged pull request, and the approver's own pause, withdraw, reject, release and resume were each run live once on Oct 29 (all our own wallets; the milestones' work is a stand-in, not delivered work); its source is not verified on the explorer. Idle-cash yield is planned, not built. Limits and guarantees: [trust model](trust-model.md).
 
 ## Latest releases
+
+**v1.3.4.3**: the statements that no outside business exists were removed from the proof page and the docs; the figures stay labelled by whose they are.
 
 **v1.3.4.2**, Phase W piece 4 (documents only): the Walrus proof and the release gate were run live on Arc and Walrus testnet on Dec 6. A contractor's proof was recorded, the agent released one milestone with the blob named in the evidence hash, and held another that had no proof. The record is in [rollouts](rollouts/2026-12-06-walrus-proof-live.md). The deployer wallet, the contractor and the evidence pull request are the builder's own stand-ins.
 

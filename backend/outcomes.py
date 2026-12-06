@@ -71,7 +71,7 @@ def outside_statement(counts: dict, one_business: bool) -> str:
         return "Figures for one business."
     ext, total = counts["external"], counts["total"]
     if ext == 0:
-        return f"Outside businesses: 0 confirmed. {total} active business{'es' if total != 1 else ''}, none confirmed as an outside party."
+        return ""  # nothing to say until the operator confirms an outside business; the rows are labelled by whose figures they are
     return f"Outside businesses: {ext} of {total} active, confirmed as outside parties by the operator."
 
 

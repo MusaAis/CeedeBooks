@@ -1,6 +1,6 @@
 # Walrus proof of a milestone, first live run (Dec 6, 2026)
 
-**Feature:** the Walrus milestone proof and the release gate (v1.3.4 and v1.3.4.1, Phase W). **Where:** Arc Testnet and Walrus testnet, the production server (`api.ceedebooks.xyz`), the vendor portal and `admin.ceedebooks.xyz`. **Wallets:** every wallet is the builder's: the deployer, the approver, the agent and the contractor. No outside business or contractor took part, and the file is a demo file standing in for a deliverable.
+**Feature:** the Walrus milestone proof and the release gate (v1.3.4 and v1.3.4.1, Phase W). **Where:** Arc Testnet and Walrus testnet, the production server (`api.ceedebooks.xyz`), the vendor portal and `admin.ceedebooks.xyz`. **Wallets:** every wallet is the builder's: the deployer, the approver, the agent and the contractor. The file is a demo file standing in for a deliverable.
 
 ## What was run
 

@@ -121,7 +121,7 @@ def test_with_no_outside_business_the_statement_says_zero_confirmed(client):
     _business("acme", external=0)                      # registered but not confirmed as outside
     st = _out(client)["outside_businesses"]
     assert st["external"] == 0 and st["total"] == 2
-    assert st["statement"] == "Outside businesses: 0 confirmed. 2 active businesses, none confirmed as an outside party."
+    assert st["statement"] == ""
 
 
 def test_duplicates_are_counted_per_origin(client):
@@ -209,6 +209,6 @@ def test_every_documented_query_runs_as_written(client):
 def test_no_digits_are_written_by_a_model_into_the_statement():
     """Figures are written by code: the sentence on the page is built from counts by code only."""
     assert outcomes.outside_statement({"total": 1, "external": 0}, False) == \
-        "Outside businesses: 0 confirmed. 1 active business, none confirmed as an outside party."
+        ""
     assert outcomes.outside_statement({"total": 3, "external": 2}, False) == \
         "Outside businesses: 2 of 3 active, confirmed as outside parties by the operator."

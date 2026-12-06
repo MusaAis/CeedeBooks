@@ -63,6 +63,16 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v1.3.4.3 (the outside-business statements removed)
+
+A small change in `backend/outcomes.py` and the proof page. No schema, contract, ledger or environment change.
+
+1. Extract the files and run `pytest agent/tests/` with the CI placeholder variables (867 tests) and `node site/verify.test.js`.
+2. Restart the API: `sudo systemctl restart ceedebooks-api` and wait 15 seconds. Check: `curl -s https://api.ceedebooks.xyz/outcomes | python3 -c "import sys,json; print(repr(json.load(sys.stdin)['outside_businesses']['statement']))"` (expect `''` while no outside business is confirmed).
+3. Re-copy the proof page: `sudo cp site/index.html site/app.js site/verify.js /var/www/ceedebooks/`, then hard-refresh. The Outcomes block shows no "Outside businesses" line and the Evidence list has no "First outside vendor" card.
+
+To go back: check out v1.3.4.2, restart the API and re-copy the proof page.
+
 ## Upgrading to v1.3.4.2 (the first live run, documents only)
 
 Nothing to deploy: no code, route, schema, contract or environment change. `git pull` is enough; no restart is needed. If your `ARC_TESTNET_RPC_URL` points at an endpoint that has stalled, see the [rollout record](../docs/rollouts/2026-12-06-walrus-proof-live.md).
@@ -241,7 +251,7 @@ No contract change and no new environment variable. The first start adds one col
 2. Extract the files, run `pytest agent/tests/` with the CI placeholder variables (507 tests), then `sudo systemctl restart ceedebooks-api` and wait about 15 seconds.
 3. Re-copy the proof page: `sudo cp site/index.html site/app.js site/verify.js /var/www/ceedebooks/`. Hard-refresh the page (the browser may hold the old scripts).
 4. Check the API: `curl -s https://api.ceedebooks.xyz/outcomes | python3 -m json.tool | head -40` shows `outside_businesses` with its statement, `by_ownership` and the `queries`. `curl -s "https://api.ceedebooks.xyz/outcomes?business=ceedebooks" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['scope'],d['by_ownership']['own']['agent']['processed'])"` prints `ceedebooks` and the number of invoices processed.
-5. Check the page: open `https://ceedebooks.xyz`; under "What the agent has decided so far" the **Outcomes** block states how many outside businesses are confirmed and shows one row for the builder's own businesses. Choose a business in the Businesses list: the block follows it.
+5. Check the page: open `https://ceedebooks.xyz`; under "What the agent has decided so far" the **Outcomes** block shows one row for the builder's own businesses, and a line on confirmed outside businesses once the operator has confirmed one. Choose a business in the Businesses list: the block follows it.
 
 To go back: stop the service and check out v1.3.0.2. The new column is ignored by the old code.
 
@@ -381,7 +391,7 @@ The first start adds `mode`, `real_amount` and `real_currency` to `invoices` (ev
 2. Pull, then `sudo systemctl restart ceedebooks-api`.
 3. Re-copy the three sites (each changed): the proof page (`index.html`, `styles.css`, `app.js`, `verify.js`), the admin site (`admin.js`) and the portal (`business.js`), with the commands in their sections above.
 4. Check from outside: `curl -s https://api.ceedebooks.xyz/businesses/ceedebooks/traction` returns the live and shadow blocks (shadow all zero, agreement `rate` null); `curl -s https://api.ceedebooks.xyz/stats` now has a `shadow` block.
-5. Try it on testnet before an outside business does: in the admin site's Invoices tab submit a shadow invoice against a received purchase order, approve it, and open the transaction link on the proof card.
+5. Try it on testnet first: in the admin site's Invoices tab submit a shadow invoice against a received purchase order, approve it, and open the transaction link on the proof card.
 
 To go back: stop the service, restore `~/backups/ceedebooks.db.pre-1.2.8.3` and check out v1.2.8.2. The new columns and table are ignored by the old code.
 

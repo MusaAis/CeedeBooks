@@ -8,7 +8,7 @@ What changed during the Tameion Agents Hackathon (Canteen × Circle × Arc, Sep 
 | Code and contracts | None | `BudgetEnforcer` (Sep 29), then the multi-business contracts (`BudgetEnforcerV2`, `BudgetFactory`, `LedgerAnchor`, Oct 4) and the `MilestoneEscrow` contract (Oct 24); the Python engine, API, proof page, admin site and vendor portal described above |
 | Tests | None | 111 Foundry, 867 Python, 6 Node runs |
 | Live system | None | An API, a public proof page, a wallet-signed admin site and a vendor portal on Arc Testnet |
-| Users | None | None outside the project: no outside business or paying user. The business that uses it is our own |
+| Users | None | The builder's own businesses |
 | Real payments | None | One real vendor bill of ours (the domain, 2.20 USDC, paid by card and reimbursed through the contract, labelled `manual`); everything else is self-owned test or shadow activity, shown apart on the proof page |
 
 The first build commit after the initial one is `15d1b0f` (Sep 29): `BudgetEnforcer` deployed and verified, with 24 Foundry tests. Nothing in this repository predates Sep 27. The live counts (decisions, payments, businesses) change constantly, so the [proof page](https://ceedebooks.xyz) is the only source for them.

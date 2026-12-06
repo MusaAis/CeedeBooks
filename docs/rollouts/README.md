@@ -2,7 +2,7 @@
 
 One short record for each thing that was run live on Arc Testnet: what was run, the transaction and the decision hash, what failed or was not captured, and what changed afterwards. Failures stay in. Every link points to the explorer or to a public API route, so each can be checked without trusting these pages.
 
-Testnet USDC. The business in every record is the builder's own, so none of this is outside-business traction; no outside business exists yet.
+Testnet USDC. The business in every record is the builder's own.
 
 | Date (UTC) | Record | Version | Evidence |
 |---|---|---|---|

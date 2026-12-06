@@ -143,7 +143,7 @@ const zero = "0x" + "00".repeat(32);
   const blk = (o) => Object.assign({ processed: 0, paid_by_agent: 0, released_by_person: 0, held: 0, decided_alone: 0,
     escalated: { waiting: 0, released: 0, rejected: 0, total: 0 }, person_agreement: { confirmed_agent: 0, overrode_agent: 0, n: 0, rate: null },
     duplicates_caught: 0, volume_usdc: 0, seconds_to_payment: { median: null, n: 0, without_timing: 0 } }, o);
-  const oc = { outside_businesses: { statement: "Outside businesses: 0 confirmed. 1 active business, none confirmed as an outside party." },
+  const oc = { outside_businesses: { statement: "" },
     by_ownership: {
       own: { agent: blk({ processed: 6, paid_by_agent: 3, held: 1, decided_alone: 4, escalated: { waiting: 1, released: 0, rejected: 1, total: 2 },
                           person_agreement: { confirmed_agent: 1, overrode_agent: 0, n: 1, rate: 1 }, duplicates_caught: 1, volume_usdc: 3.5,

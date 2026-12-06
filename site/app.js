@@ -174,7 +174,7 @@
       var note = total === 0
         ? "No agent decisions yet. The first one will appear here."
         : "Of " + total + " decisions, the agent refused " + s.refused + ". A refusal is a decision the agent made not to pay."
-          + (scope ? "" : (s.businesses && s.businesses.external > 0 ? " Businesses the operator has confirmed as outside parties are marked below." : " All of them so far come from the builder's own invoices."));
+          + (scope ? "" : (s.businesses && s.businesses.external > 0 ? " Businesses the operator has confirmed as outside parties are marked below." : ""));
       if (s.manual_paid > 0) note += " " + (s.manual_paid === 1 ? "One payment" : s.manual_paid + " payments") + " (" + usdc(s.manual_paid_usdc) + ") run by hand through the contract " + (s.manual_paid === 1 ? "is" : "are") + " shown apart from the agent's decisions.";
       $("stats-note").textContent = note;
       var sub = s.submissions;
@@ -332,7 +332,7 @@
         box.appendChild(row);
       });
       var n = data.counts || {};
-      $("biz-note").textContent = (n.external > 0 ? n.external + " of " + n.total + " businesses are confirmed outside parties. " : (n.total > 1 ? "None of these is confirmed as an outside party yet. " : "Only the builder's own business so far. "))
+      $("biz-note").textContent = (n.external > 0 ? n.external + " of " + n.total + " businesses are confirmed outside parties. " : "")
         + (n.archived > 0 ? n.archived + (n.archived === 1 ? " archived business is" : " archived businesses are") + " hidden from this list and the totals; its records stay readable and verifiable. " : "")
         + (scope ? "Showing the decisions of one business. Press its button again to see all." : "");
     } catch (e) {
