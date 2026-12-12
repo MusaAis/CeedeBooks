@@ -2,9 +2,9 @@
 
 What changed during the Tameion Agents Hackathon (Canteen × Circle × Arc, Sep 27 – Oct 17, 2026). The starting point and the end are both taken from the git history (`git log`), not from memory.
 
-| | Sep 27, 2026 | Now (v1.3.4.5) |
+| | Sep 27, 2026 | Now (v1.3.4.6) |
 |---|---|---|
-| Repository | One commit, `dcf1f2a` "Initial commit", containing only the MIT `LICENSE` | 56 commits and 45 tagged releases, `v1.2.0` to `v1.3.4.5` |
+| Repository | One commit, `dcf1f2a` "Initial commit", containing only the MIT `LICENSE` | 57 commits and 46 tagged releases, `v1.2.0` to `v1.3.4.6` |
 | Code and contracts | None | `BudgetEnforcer` (Sep 29), then the multi-business contracts (`BudgetEnforcerV2`, `BudgetFactory`, `LedgerAnchor`, Oct 4) and the `MilestoneEscrow` contract (Oct 24); the Python engine, API, proof page, admin site and vendor portal described above |
 | Tests | None | 111 Foundry, 905 Python, 6 Node runs |
 | Live system | None | An API, a public proof page, a wallet-signed admin site and a vendor portal on Arc Testnet |

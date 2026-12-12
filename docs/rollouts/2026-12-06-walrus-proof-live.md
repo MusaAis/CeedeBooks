@@ -38,7 +38,7 @@ All times UTC, Dec 6, except the first upload.
 
 ## What changed afterwards
 
-Nothing in the code. `ARC_TESTNET_RPC_URL` on the server now points at the public endpoint.
+Nothing in the code. `ARC_TESTNET_RPC_URL` on the server was pointed at the public endpoint (`https://rpc.testnet.arc.io`) on Dec 6. On Dec 7 the Canteen team fixed their endpoint, it was checked to be in sync with the public one, and the server went back to the Canteen endpoint, which is what it uses now. Every address and transaction in this record was read through the public endpoint on Dec 6; the explorer shows the same transactions.
 
 ## Check it yourself
 

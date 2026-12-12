@@ -63,6 +63,10 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v1.3.4.6 (docs only)
+
+Nothing to deploy. `git pull` is enough.
+
 ## Upgrading to v1.3.4.5 (a Walrus proof names its network)
 
 One column (`milestone_proofs.network`, added when the API starts; every earlier proof reads `testnet`), two optional settings and changes in the vendor portal, the admin site and the proof page. No contract, ledger, hash-format or route change. The server needs outbound https to `aggregator.walrus-mainnet.walrus.space` as well as the testnet host, and still holds no Sui key.

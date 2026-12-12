@@ -2,6 +2,9 @@
 
 Every release, newest first: what was built, what was tested, what was not run. The short status is in the [README](README.md); the full record of what ran live is in [`docs/rollouts/`](docs/rollouts/README.md).
 
+**v1.3.4.6: documentation only (nothing to deploy)**
+- Corrects a statement left open since Dec 7: the server's `ARC_TESTNET_RPC_URL` was switched to the public endpoint on Dec 6 and went back to the Canteen endpoint on Dec 7, after the Canteen team fixed it and it was checked to be in sync. The note is in the [Dec 6 record](docs/rollouts/2026-12-06-walrus-proof-live.md) and below at v1.3.4.2. No code, route, schema, contract or hash-format change; 905 Python tests, unchanged.
+
 **v1.3.4.5: Phase W, piece 5, a Walrus proof names its network, testnet or mainnet (built, tested and run live once on Walrus mainnet on Dec 12)**
 - `POST /vendor/escrows/{id}/milestones/{index}/proof` takes `network`, `testnet` (the default, as before) or `mainnet`. The server reads the aggregator of that network. The host for each network comes from the server's configuration (`WALRUS_AGGREGATOR_TESTNET_HOST`, default `aggregator.walrus-testnet.walrus.space`; `WALRUS_AGGREGATOR_MAINNET_HOST`, default `aggregator.walrus-mainnet.walrus.space`, taken from Walrus's network reference on Dec 12), never from the request. Each read still goes through `agent/safe_fetch.py` with that one host allowed. A setting that is not a bare host name fails closed. `agent/safe_fetch.py` itself is unchanged.
 - The network is recorded and hashed. New column `milestone_proofs.network` (added on restart; every earlier row reads `testnet`). The proof's facts now carry `network`, so the evidence hash and the signed reasoning ("Walrus mainnet blob ...") name it, and the same blob on the other network is other evidence. The dry run and the release read the blob again from the stored proof's own network. A blob that is only on testnet, named as mainnet, records nothing and the answer says to choose the other network.
@@ -21,7 +24,7 @@ Every release, newest first: what was built, what was tested, what was not run. 
 
 **v1.3.4.2: Phase W, piece 4, the first live run (documentation only; nothing to deploy)**
 - New record [`docs/rollouts/2026-12-06-walrus-proof-live.md`](docs/rollouts/2026-12-06-walrus-proof-live.md): a new escrow, a Walrus blob recorded as proof in the vendor portal, milestone 0 released by the agent (commit `0x7fd1497b...8588`, release `0x47dfc059...717b95`, block 75924225) with the blob named in the evidence hash, and milestone 1 held because it had no proof. New row in `docs/evidence.md`, the rollout index and `docs/walrus.md`.
-- Found during the run and kept in the record: the RPC endpoint in the server's `.env` had stopped syncing on Dec 4 at 00:59 UTC (about 428,000 blocks behind) and was replaced with `https://rpc.testnet.arc.io`. The health watch does not check that the chain endpoint is current; a check for that is not built.
+- Found during the run and kept in the record: the RPC endpoint in the server's `.env` had stopped syncing on Dec 4 at 00:59 UTC (about 428,000 blocks behind) and was replaced with `https://rpc.testnet.arc.io`. (On Dec 7 the server went back to the Canteen endpoint after the Canteen team fixed it; see v1.3.4.6.) The health watch does not check that the chain endpoint is current; a check for that is not built.
 - No code, route, schema, contract or hash-format change. Not run live: a proof whose blob was wiped or changed after it was recorded, and a proof replaced after a dry run (both are covered by tests).
 
 **v1.3.4.1: Phase W, piece 3, the proof shown on the vendor page, the admin site and the public proof page (built and tested; not yet seen on the live site)**

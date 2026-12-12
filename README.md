@@ -46,7 +46,7 @@ What this does not do: the escrow contract cannot read Walrus, so the check is m
 | Vendor portal and business registration | [portal.ceedebooks.xyz](https://portal.ceedebooks.xyz), [registration](https://portal.ceedebooks.xyz/business.html) |
 | Walrus milestone proofs | on the [proof page](https://ceedebooks.xyz) (Milestone escrows section), recorded from the vendor portal |
 | Agent manifest | [`/.well-known/agent.json`](https://api.ceedebooks.xyz/.well-known/agent.json) |
-| Status | **v1.3.4.5**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
+| Status | **v1.3.4.6**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
 
 Everything runs on testnet with test USDC. The limits are in the [trust model](docs/trust-model.md).
 
