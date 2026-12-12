@@ -63,6 +63,19 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v1.3.4.5 (a Walrus proof names its network)
+
+One column (`milestone_proofs.network`, added when the API starts; every earlier proof reads `testnet`), two optional settings and changes in the vendor portal, the admin site and the proof page. No contract, ledger, hash-format or route change. The server needs outbound https to `aggregator.walrus-mainnet.walrus.space` as well as the testnet host, and still holds no Sui key.
+
+1. Check your state: `cd ~/ceedebooks && git switch main && git pull --ff-only && git status --short` (expect `Switched to branch 'main'`, then nothing listed).
+2. Extract the tarball over the tree: `tar xzf ~/v1.3.4.5-files.tar.gz`, then `git status --short` must list exactly the files in the tarball list.
+3. Run the tests with the CI placeholder variables (905 tests): `ARC_TESTNET_RPC_URL=http://localhost:8545 DEPLOYER_PRIVATE_KEY=0x01 GROQ_API_KEY=ci-placeholder BUDGET_ENFORCER_ADDRESS=0x47D8a05a0d31aFA492A9F4A37A8991ED4aa683fB CIRCLE_API_KEY=ci-placeholder CIRCLE_ENTITY_SECRET=ci-placeholder python3 -m pytest agent/tests -q` (expect `905 passed`), then `node site/verify.test.js > /tmp/n.txt 2>&1; tail -1 /tmp/n.txt` (expect `JS_TESTS_OK`).
+4. Back up the database: `mkdir -p ~/backups && cp ceedebooks.db ~/backups/ceedebooks.db.pre-1.3.4.5`.
+5. Restart and wait: `sudo systemctl restart ceedebooks-api && sleep 15`, then `curl -s https://api.ceedebooks.xyz/businesses | head -c 200`.
+6. Copy the pages: `sudo cp site/index.html site/styles.css site/app.js site/verify.js /var/www/ceedebooks/`, `sudo cp admin/index.html admin/admin.css admin/wallet.js admin/admin.js /var/www/ceedebooks-admin/`, and the portal files to its web root as in earlier sections.
+7. Check both aggregators from the server: `curl -s -o /dev/null -w '%{http_code}\n' https://aggregator.walrus-testnet.walrus.space/v1/blobs/XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ` (200 while the demo blob is stored) and `curl -s -o /dev/null -w '%{http_code}\n' https://aggregator.walrus-mainnet.walrus.space/v1/api` (any answer other than a connection failure shows the host is reachable).
+8. The two settings need no change unless Walrus moves a host: `WALRUS_AGGREGATOR_TESTNET_HOST` and `WALRUS_AGGREGATOR_MAINNET_HOST` (bare host names).
+
 ## Upgrading to v1.3.4.4 (README and docs only)
 
 Nothing to deploy. `git pull` is enough.

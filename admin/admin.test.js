@@ -31,8 +31,8 @@ if (BIZ) global.location = { search: "?business=" + BIZ };
 let dryMerged = true;
 const ESC = "0x" + "e5".repeat(20);
 const BLOB_A = "XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ", SHA_A = "9b5b790c52ade03409d78b3f6f5a6a941040f10ed42b74d00a7b17387488538d";
-let dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
-let escrowsList = [{ id: 1, address: ESC, chain_ok: true, proofs: [{ index: 0, blob_id: BLOB_A, sha256: SHA_A, size: 48, verified_at: 1796478957, view_url: "https://evil.example/ignored" }], escrow: { approver: ADMIN, balance_usdc: "1", pending_usdc: "0.8", withdrawable_usdc: "0.2", agent_release_limit_usdc: "0.25", paused: false, contractor: "0x" + "c4".repeat(20),
+let dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48, network: "mainnet" };
+let escrowsList = [{ id: 1, address: ESC, chain_ok: true, proofs: [{ index: 0, blob_id: BLOB_A, sha256: SHA_A, size: 48, verified_at: 1796478957, network: "mainnet", view_url: "https://evil.example/ignored" }], escrow: { approver: ADMIN, balance_usdc: "1", pending_usdc: "0.8", withdrawable_usdc: "0.2", agent_release_limit_usdc: "0.25", paused: false, contractor: "0x" + "c4".repeat(20),
   milestones: [{ index: 0, amount_usdc: "0.1", requirements_hash: "0x" + "11".repeat(32), status: "pending", agent_can_release: true },
                { index: 1, amount_usdc: "0.5", requirements_hash: "0x" + "22".repeat(32), status: "pending", agent_can_release: false },
                { index: 2, amount_usdc: "0.2", requirements_hash: "0x" + "33".repeat(32), status: "released", agent_can_release: false }] } }];
@@ -244,7 +244,9 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.ok(/Walrus proof/.test(root.textContent) && /None: the agent will hold/.test(root.textContent), "a pending milestone with no proof says the agent will hold");
   {
     const hs = []; walk(root, (x) => { if (x.tag === "a" && x.attrs.href) hs.push(x.attrs.href); });
-    assert.ok(hs.includes("https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BLOB_A), "the blob link is built from the blob ID");
+    assert.ok(hs.includes("https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" + BLOB_A), "the blob link is built from the blob ID and the network of the proof");
+    assert.ok(!hs.some((u) => /walrus-testnet/.test(u)), "a mainnet proof is never linked on the testnet aggregator");
+    assert.ok(/mainnet · /.test(root.textContent), "the proof column names the network");
     assert.ok(!hs.some((u) => /evil\.example/.test(u)), "the server's view_url is never used as a link");
     assert.ok(/checked 2026-/.test(root.textContent) && /48 bytes/.test(root.textContent));
   }
@@ -285,14 +287,20 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   assert.deepStrictEqual(posts.pop(), { dry: "/admin/escrows/1/milestones/0/decision", body: { owner: "acme", repo: "app", pr_number: 7 } });
   assert.ok(/Verdict: release/.test(root.textContent) && /Evidence hash: 0xeeee/.test(root.textContent) && /Nothing was recorded and nothing was sent/.test(root.textContent), "the dry run shows the verdict and the hash and says it wrote nothing");
-  assert.ok(new RegExp("Deliverable proof: Walrus blob " + BLOB_A + ", SHA-256 " + SHA_A + ", 48 bytes").test(root.textContent), "the dry run names the blob that was read again");
+  assert.ok(new RegExp("Deliverable proof: Walrus mainnet blob " + BLOB_A + ", SHA-256 " + SHA_A + ", 48 bytes").test(root.textContent), "the dry run names the blob that was read again");
   dryWalrus = null;
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   assert.ok(/No Walrus proof verifies for this milestone, so the agent will hold it/.test(root.textContent), "a dry run without a proof says so");
-  dryWalrus = { kind: "github_pr_merged", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
+  dryWalrus = { kind: "github_pr_merged", blob_id: BLOB_A, sha256: SHA_A, size: 48, network: "mainnet" };
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   assert.ok(/No Walrus proof verifies for this milestone/.test(root.textContent), "only a walrus_blob fact counts as a proof");
-  dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48 };
+  dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48 };      // a proof read before v1.3.4.5 carries no network: testnet
+  await findBtn(root, "Dry run").listeners.click(); await tick(60);
+  assert.ok(/Deliverable proof: Walrus testnet blob /.test(root.textContent), "no network sent means a testnet proof");
+  dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48, network: "devnet" };
+  await findBtn(root, "Dry run").listeners.click(); await tick(60);
+  assert.ok(/Walrus \(unknown network\) blob /.test(root.textContent), "a network the page does not know is said, not guessed");
+  dryWalrus = { kind: "walrus_blob", blob_id: BLOB_A, sha256: SHA_A, size: 48, network: "mainnet" };
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
   dryMerged = false;
   await findBtn(root, "Dry run").listeners.click(); await tick(60);
@@ -310,7 +318,7 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.deepStrictEqual(posts.pop(), { release: "/admin/escrows/1/milestones/0/release", body: { evidence_hash: "0x" + "ee".repeat(32), owner: "acme", repo: "app", pr_number: 7 } }, "the release carries the evidence hash the admin was shown");
   assert.strictEqual(calls.filter((c) => c.method === "eth_sendTransaction").length, txBeforeRelease, "the release is the agent's: the admin's wallet sends nothing");
   const releaseDialog = dialogs.filter((d) => /Record and release|Release a milestone/.test(d)).pop();
-  assert.ok(releaseDialog.includes("Walrus proof: " + BLOB_A + " (SHA-256 " + SHA_A + ")"), "the confirmation names the blob the admin is releasing against");
+  assert.ok(releaseDialog.includes("Walrus mainnet proof: " + BLOB_A + " (SHA-256 " + SHA_A + ")"), "the confirmation names the blob the admin is releasing against");
   assert.ok(/Sent: the milestone now reads released/.test(root.textContent) && /Decision hash: f1f1/.test(root.textContent) && /hash matches its stored record/.test(root.textContent) && /on-chain event found/.test(root.textContent), "the result and the record check are shown");
   await release().listeners.click(); await tick(60);
   assert.ok(!posts.some((p) => p.release), "one dry run allows one release attempt");

@@ -397,17 +397,19 @@
   }
 
   // The Walrus proof of a deliverable (v1.3.4.1). The link is built here from the blob ID; a malformed ID gets text and no link.
-  var WALRUS_BLOBS = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
-  function blobHref(id) { return typeof id === "string" && /^[A-Za-z0-9_-]{43}$/.test(id) ? WALRUS_BLOBS + id : null; }
+  var WALRUS_BLOBS = { testnet: "https://aggregator.walrus-testnet.walrus.space/v1/blobs/", mainnet: "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" };
+  // A proof recorded before v1.3.4.5 carries no network and was read from testnet; any other value gets text and no link.
+  function networkOf(p) { var n = p && p.network === undefined ? "testnet" : p && p.network; return n === "mainnet" || n === "testnet" ? n : null; }
+  function blobHref(id, network) { return typeof id === "string" && /^[A-Za-z0-9_-]{43}$/.test(id) && WALRUS_BLOBS[network] ? WALRUS_BLOBS[network] + id : null; }
   function proofCell(m, proof) {
     if (!proof) return m.status === "pending" ? h("span", { class: "note" }, ["None: the agent will hold"]) : "";
-    var href = blobHref(proof.blob_id);
-    return h("span", null, [href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, [W.short(proof.blob_id)]) : h("span", { class: "mono" }, [String(proof.blob_id)]),
+    var href = blobHref(proof.blob_id, networkOf(proof));
+    return h("span", null, [h("span", { class: "note" }, [(networkOf(proof) || "unknown network") + " \u00B7 "]), href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, [W.short(proof.blob_id)]) : h("span", { class: "mono" }, [String(proof.blob_id)]),
       h("span", { class: "note" }, [" \u00B7 SHA-256 " + W.short(proof.sha256) + " \u00B7 " + proof.size + " bytes \u00B7 checked " + when(proof.verified_at)])]);
   }
   function proofLine(w) {
     return w && typeof w === "object" && w.kind === "walrus_blob"
-      ? "Deliverable proof: Walrus blob " + w.blob_id + ", SHA-256 " + w.sha256 + ", " + w.size + " bytes (read again just now)."
+      ? "Deliverable proof: Walrus " + (networkOf(w) || "(unknown network)") + " blob " + w.blob_id + ", SHA-256 " + w.sha256 + ", " + w.size + " bytes (read again just now)."
       : "No Walrus proof verifies for this milestone, so the agent will hold it.";
   }
 
@@ -470,7 +472,7 @@
           var idx = Number(sel.value), body = target();
           if (!last || !same(last, { index: idx, body: body })) throw new Error("Run the dry run first, with this milestone and this pull request.");
           var m = s.milestones[idx];
-          if (!(await confirmAction("Release a milestone", ["Milestone #" + idx + ": " + usdc(m.amount_usdc) + " to the contractor " + s.contractor, "Evidence: " + last.evidence_hash, last.proof ? "Walrus proof: " + last.proof.blob_id + " (SHA-256 " + last.proof.sha256 + ")" : "Walrus proof: none, so the verdict cannot be release", "Dry-run verdict: " + last.verdict,
+          if (!(await confirmAction("Release a milestone", ["Milestone #" + idx + ": " + usdc(m.amount_usdc) + " to the contractor " + s.contractor, "Evidence: " + last.evidence_hash, last.proof ? "Walrus " + (networkOf(last.proof) || "(unknown network)") + " proof: " + last.proof.blob_id + " (SHA-256 " + last.proof.sha256 + ")" : "Walrus proof: none, so the verdict cannot be release", "Dry-run verdict: " + last.verdict,
             "The decision is recorded in the signed ledger first. If the verdict is release, the agent wallet then sends two transactions: commit, then release. The contract re-checks everything.", "Hold and escalate verdicts are recorded and send nothing."], "Record and release"))) return;
           say("Recording the decision and sending the release. This can take a minute...");
           var r = await api(base(idx) + "/release", { method: "POST", body: Object.assign({ evidence_hash: last.evidence_hash }, body) });

@@ -91,9 +91,11 @@ class MilestoneReleaseIn(EvidenceCheckIn):
 
 
 class MilestoneProofIn(_Strict):
-    """What the vendor submits: the blob ID Morse printed and the SHA-256 of the file they uploaded."""
+    """What the vendor submits: the blob ID Morse printed, the SHA-256 of the file they uploaded and the Walrus network it is on.
+    The network decides which aggregator the server reads (from its own configuration) and is recorded with the proof."""
     blob_id: str = Field(pattern=walrus.BLOB_ID_PATTERN)
     sha256: str = Field(pattern=walrus.SHA256_PATTERN)
+    network: str = Field(default=walrus.DEFAULT_NETWORK, pattern=walrus.NETWORK_PATTERN)
 
 
 class PurchaseOrderIn(_Strict):
@@ -1803,7 +1805,7 @@ async def _milestone_context(who: auth.Principal, escrow_id: int, index: int, bo
     proof = None
     if stored is not None:   # the blob is read again now: a proof that no longer matches is no proof
         try:
-            proof = await walrus.verify(stored["blob_id"], stored["sha256"])
+            proof = await walrus.verify(stored["blob_id"], stored["sha256"], stored["network"])
         except walrus.ProofRefused:
             proof = None
         except safe_fetch.FetchFailed as e:
@@ -1889,8 +1891,12 @@ VENDOR_ESCROWS_MAX = 50
 
 def _proof_view(p: dict) -> dict:
     """A recorded proof as shown to people: no vendor id, no internal ids."""
+    try:
+        url = walrus.view_url(p["blob_id"], p["network"])
+    except (walrus.ProofRefused, safe_fetch.FetchRefused):   # a bad aggregator setting must not break the page that lists proofs
+        url = None
     return {"blob_id": p["blob_id"], "sha256": p["sha256"], "size": p["size"], "verified_at": p["verified_at"],
-            "view_url": walrus.view_url(p["blob_id"])}
+            "network": p["network"], "view_url": url}
 
 
 @app.get("/vendor/escrows")
@@ -1942,20 +1948,22 @@ async def vendor_milestone_proof(body: MilestoneProofIn, escrow_id: int = Path(g
     if snap["milestones"][index]["status"] != "pending":
         raise HTTPException(409, f"That milestone is already {snap['milestones'][index]['status']}")
     try:
-        facts = await walrus.verify(body.blob_id, body.sha256)
+        facts = await walrus.verify(body.blob_id, body.sha256, body.network)
     except walrus.ProofRefused as e:
         raise HTTPException(e.status, str(e))
     except safe_fetch.FetchFailed as e:
         log.warning("walrus proof check failed: %s", e)
-        raise HTTPException(502, f"Walrus could not be read ({e}), so no proof was recorded")
-    outcome = await models.set_milestone_proof(who.business_id, row["id"], index, who.vendor_id, facts["blob_id"], facts["sha256"], facts["size"])
+        raise HTTPException(502, f"Walrus {body.network} could not be read ({e}), so no proof was recorded. "
+                                 "If the blob was uploaded to the other network, choose that network.")
+    outcome = await models.set_milestone_proof(who.business_id, row["id"], index, who.vendor_id, facts["blob_id"], facts["sha256"], facts["size"],
+                                               facts["network"])
     if outcome == "release_started":
         raise HTTPException(409, "A release of this milestone is already in progress or done, so its proof can no longer change")
     if outcome == "blob_reused":
         raise HTTPException(409, "That blob already proves another milestone; upload this milestone's own deliverable")
-    return {"escrow_id": row["id"], "milestone": index, "verified": True, **{k: facts[k] for k in ("blob_id", "sha256", "size")},
-            "view_url": walrus.view_url(facts["blob_id"]),
-            "note": "The blob was read from Walrus and its bytes match the SHA-256. This shows the file existed, not that the work is good. "
+    return {"escrow_id": row["id"], "milestone": index, "verified": True, **{k: facts[k] for k in ("blob_id", "sha256", "size", "network")},
+            "view_url": walrus.view_url(facts["blob_id"], facts["network"]),
+            "note": f"The blob was read from Walrus {facts['network']} and its bytes match the SHA-256. This shows the file existed, not that the work is good. "
                     "Nothing was sent to the chain."}
 
 

@@ -33,7 +33,13 @@
   }
   // ---- Walrus proof of a milestone's deliverable (v1.3.4.1). Mirrors the server's rules; the server decides.
   var MAX_PROOF_BYTES = 1048576;
-  var AGGREGATOR = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
+  var AGGREGATORS = { testnet: "https://aggregator.walrus-testnet.walrus.space/v1/blobs/", mainnet: "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" };
+  // The network the blob is on (v1.3.4.5). The server reads the aggregator of the network sent and records it with the proof.
+  function cleanNetwork(text) {
+    var t = String(text || "").trim();
+    if (t !== "mainnet" && t !== "testnet") throw new Error("Choose the Walrus network the blob is on: mainnet or testnet.");
+    return t;
+  }
   function cleanBlobId(text) {
     var t = String(text || "").trim();
     if (!/^[A-Za-z0-9_-]{43}$/.test(t)) throw new Error("The blob ID is 43 characters (letters, digits, - and _). Morse prints it as blobId.");
@@ -46,7 +52,13 @@
     return size;
   }
   // The link to read a blob is built here from the blob ID, never taken from the server's answer.
-  function blobUrl(blobId) { return AGGREGATOR + cleanBlobId(blobId); }
+  // The network a recorded proof was read from. A proof recorded before v1.3.4.5 carries none and was read from testnet;
+  // anything else is not shown as a network at all.
+  function networkOf(proof) {
+    var n = proof && proof.network === undefined ? "testnet" : proof && proof.network;
+    return n === "mainnet" || n === "testnet" ? n : null;
+  }
+  function blobUrl(blobId, network) { return AGGREGATORS[cleanNetwork(network === undefined ? "testnet" : network)] + cleanBlobId(blobId); }
   // What one milestone shows: a chip, whether a proof can be added now, and a line of explanation.
   function milestoneState(m) {
     if (m.status === "released") return { chip: ["ok", "Released"], canProve: false, note: m.proof ? "Paid. The proof below was recorded." : "Paid." };
@@ -104,7 +116,7 @@
   var api = { CONFIG: CONFIG, usdcToUnits: usdcToUnits, validateLimits: validateLimits, createBusinessData: createBusinessData,
               SEL_CREATE_BUSINESS: SEL_CREATE_BUSINESS, cleanSlug: cleanSlug, short: short, utf8Hex: utf8Hex, sha256Hex: sha256Hex, cleanDocHash: cleanDocHash, cleanAmount: cleanAmount,
               cleanInvoiceNumber: cleanInvoiceNumber, describeOutcome: describeOutcome,
-              cleanBlobId: cleanBlobId, checkProofFile: checkProofFile, blobUrl: blobUrl, milestoneState: milestoneState, MAX_PROOF_BYTES: MAX_PROOF_BYTES };
+              cleanBlobId: cleanBlobId, checkProofFile: checkProofFile, blobUrl: blobUrl, cleanNetwork: cleanNetwork, networkOf: networkOf, milestoneState: milestoneState, MAX_PROOF_BYTES: MAX_PROOF_BYTES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.CeedePortalLib = api;
 })(typeof window !== "undefined" ? window : globalThis);

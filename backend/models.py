@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS milestone_proofs (
     sha256 TEXT NOT NULL,
     size INTEGER NOT NULL,
     verified_at REAL NOT NULL,
+    network TEXT NOT NULL DEFAULT 'testnet',
     UNIQUE (business_id, escrow_id, milestone_index),
     UNIQUE (business_id, blob_id)
 );
@@ -278,6 +279,8 @@ async def _migrate(db) -> None:
     await db.execute("DROP INDEX IF EXISTS ux_application_pending_wallet")  # was unique per wallet, now per business
     if "earn_after" not in await _columns(db, "businesses"):  # v1.3.3: the owner's streak for earning a vendor's graduation
         await db.execute("ALTER TABLE businesses ADD COLUMN earn_after INTEGER NOT NULL DEFAULT 5")
+    if "network" not in await _columns(db, "milestone_proofs"):  # v1.3.4.5: every proof recorded before it was read from the testnet aggregator
+        await db.execute("ALTER TABLE milestone_proofs ADD COLUMN network TEXT NOT NULL DEFAULT 'testnet'")
     for column, ddl in (("mode", "TEXT NOT NULL DEFAULT 'live'"), ("real_amount", "TEXT"), ("real_currency", "TEXT"),  # v1.2.8.3
                         ("submitted_by", "TEXT"), ("held_because", "TEXT"),  # v1.3.0
                         ("settled_at", "REAL"), ("auto", "INTEGER NOT NULL DEFAULT 0")):  # v1.3.1; v1.3.3.1: paid by the owner's autopay switch
@@ -1174,19 +1177,20 @@ async def finish_escrow_release(escrow_id: int, index: int, status: str, reasoni
 
 async def get_milestone_proof(business_id: int, escrow_id: int, index: int) -> Optional[dict]:
     row = await _one(
-        "SELECT escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at FROM milestone_proofs "
+        "SELECT escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at, network FROM milestone_proofs "
         "WHERE business_id = ? AND escrow_id = ? AND milestone_index = ?", (business_id, escrow_id, index))
     return dict(row) if row else None
 
 
 async def list_milestone_proofs(business_id: int, escrow_id: int) -> list:
     rows = await _all(
-        "SELECT milestone_index, blob_id, sha256, size, verified_at FROM milestone_proofs "
+        "SELECT milestone_index, blob_id, sha256, size, verified_at, network FROM milestone_proofs "
         "WHERE business_id = ? AND escrow_id = ? ORDER BY milestone_index", (business_id, escrow_id))
     return [dict(r) for r in rows]
 
 
-async def set_milestone_proof(business_id: int, escrow_id: int, index: int, vendor_id: int, blob_id: str, sha256: str, size: int) -> str:
+async def set_milestone_proof(business_id: int, escrow_id: int, index: int, vendor_id: int, blob_id: str, sha256: str, size: int,
+                              network: str = "testnet") -> str:
     """'ok', 'release_started' (a release of this milestone is claimed or done, so the proof can no longer change) or
     'blob_reused' (the same blob already proves another milestone of this business). A proof can be replaced until then."""
     now = time.time()
@@ -1206,8 +1210,8 @@ async def set_milestone_proof(business_id: int, escrow_id: int, index: int, vend
             return "blob_reused"
         await db.execute("DELETE FROM milestone_proofs WHERE escrow_id = ? AND milestone_index = ? AND business_id = ?", (escrow_id, index, business_id))
         await db.execute(
-            "INSERT INTO milestone_proofs (business_id, escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (business_id, escrow_id, index, vendor_id, blob_id, sha256, size, now))
+            "INSERT INTO milestone_proofs (business_id, escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at, network) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (business_id, escrow_id, index, vendor_id, blob_id, sha256, size, now, network))
         await db.commit()
         return "ok"
 

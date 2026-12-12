@@ -8,6 +8,8 @@ Everything runs on Arc Testnet with test USDC. Two businesses exist and both are
 
 ## Latest releases
 
+**v1.3.4.5**: a Walrus proof names its network, testnet or mainnet. The server reads that network's aggregator (host set in its configuration), records the network with the proof and hashes it into the evidence; the portal, the admin site and the proof page show it and link to the right aggregator. Tested, and run live on Dec 12: a Walrus mainnet blob was uploaded, read back and recorded as the proof of a milestone, and the agent released it on the Arc Testnet escrow ([record](rollouts/2026-12-12-walrus-mainnet-live.md)).
+
 **v1.3.4.4**: the README now describes the Walrus proofs (documents only).
 
 **v1.3.4.3**: the statements that no outside business exists were removed from the proof page and the docs; the figures stay labelled by whose they are.

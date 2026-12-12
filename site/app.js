@@ -245,7 +245,7 @@
           t.appendChild(el("span", null, "Milestone " + m.index + ": " + usdc(m.amount) + ", " + m.status + (m.status === "pending" && !m.agentCanRelease ? ", needs the approver" : "")));
           if (m.status !== "released") return;
           if (!m.proof) { t.appendChild(el("span", "note", "No Walrus proof is recorded for this release.")); return; }
-          var pl = el("span", "note", "Walrus proof, blob ");
+          var pl = el("span", "note", "Walrus " + m.proof.network + " proof, blob ");
           pl.appendChild(anchor(m.proof.blobId, m.proof.viewUrl));
           pl.appendChild(document.createTextNode(", SHA-256 " + m.proof.sha256 + ", " + m.proof.size + " bytes"));
           if (m.proof.txUrl) { pl.appendChild(document.createTextNode(", released in ")); pl.appendChild(anchor("this transaction", m.proof.txUrl)); }

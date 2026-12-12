@@ -189,7 +189,10 @@
   var ESCROW_VERDICT = { ESCROW_RELEASED: "released", ESCROW_HELD: "held", ESCROW_ESCALATED: "escalated" };
   // `proofs` is GET /escrows/{address}/proofs (optional). A proof is shown only on a milestone the chain says is released, its link is built
   // here from the blob ID (never taken from the server), and an entry whose shapes are wrong is not shown as a proof.
-  var WALRUS_BLOBS = "https://aggregator.walrus-testnet.walrus.space/v1/blobs/";
+  var WALRUS_BLOBS = { testnet: "https://aggregator.walrus-testnet.walrus.space/v1/blobs/", mainnet: "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" };
+  // The network a proof names. A server older than v1.3.4.5 sends none, and every proof it recorded was read from testnet.
+  // Any other value is not shown as a proof, so a blob is never presented on a network the server did not read it from.
+  function proofNetwork(p) { var n = p.network === undefined ? "testnet" : p.network; return n === "testnet" || n === "mainnet" ? n : null; }
   function escrowView(esc, dec, biz, explorer, proofs) {
     var snap = esc && esc.escrow;
     var kind = !biz ? "" : (biz.id === 1 || !biz.external ? "Builder's own" : "Outside business");
@@ -200,14 +203,14 @@
       out.figures = { balance: snap.balance_usdc, reserved: snap.pending_usdc, limit: snap.agent_release_limit_usdc };
       var byIndex = {};
       ((proofs && Array.isArray(proofs.proofs)) ? proofs.proofs : []).forEach(function (p) {
-        if (p && /^[A-Za-z0-9_-]{43}$/.test(String(p.blob_id)) && /^[0-9a-f]{64}$/.test(String(p.sha256))) byIndex[p.milestone] = p;
+        if (p && /^[A-Za-z0-9_-]{43}$/.test(String(p.blob_id)) && /^[0-9a-f]{64}$/.test(String(p.sha256)) && proofNetwork(p)) byIndex[p.milestone] = p;
       });
       var released = {};
       ((dec && dec.decisions) || []).forEach(function (d) { if (d.action === "ESCROW_RELEASED" && d.chain_tx_hash && released[d.milestone] === undefined) released[d.milestone] = explorer + "/tx/" + d.chain_tx_hash; });
       out.milestones = (snap.milestones || []).map(function (m) {
         var status = String(m.status).toLowerCase(), p = status === "released" ? byIndex[m.index] : null;
         return { index: m.index, amount: m.amount_usdc, status: status, agentCanRelease: !!m.agent_can_release,
-                 proof: p ? { blobId: p.blob_id, sha256: p.sha256, size: p.size, viewUrl: WALRUS_BLOBS + p.blob_id, txUrl: released[m.index] || null } : null };
+                 proof: p ? { blobId: p.blob_id, sha256: p.sha256, size: p.size, network: proofNetwork(p), viewUrl: WALRUS_BLOBS[proofNetwork(p)] + p.blob_id, txUrl: released[m.index] || null } : null };
       });
       out.roles = [["Agent", snap.agent], ["Approver", snap.approver], ["Contractor", snap.contractor]].map(function (r) {
         return { label: r[0], address: r[1], url: explorer + "/address/" + r[1] };

@@ -84,7 +84,7 @@ const proofPosts = [];
 const escrowsBody = () => ({ escrows: [{ id: 5, address: "0x" + "e1".repeat(20), milestones: [
   { index: 0, amount_usdc: "0.1", status: "pending", proof: proofAfter ? { blob_id: BLOB1, sha256: SHA1, size: 48, verified_at: 1796478957, view_url: "ignored" } : null },
   { index: 1, amount_usdc: "0.1", status: "pending", proof: { blob_id: escrowMode === "evil" ? "<img src=x onerror=alert(1)>" : BLOB2, sha256: "ab".repeat(32), size: 5, verified_at: 1796478957, view_url: "https://evil.example/x" } },
-  { index: 2, amount_usdc: "0.2", status: "released", proof: { blob_id: BLOB3, sha256: "cd".repeat(32), size: 9, verified_at: 1796478957, view_url: "ignored" } }] }], unreadable: 0, max_proof_bytes: 1048576 });
+  { index: 2, amount_usdc: "0.2", status: "released", proof: { blob_id: BLOB3, sha256: "cd".repeat(32), size: 9, verified_at: 1796478957, network: escrowMode === "badnet" ? "devnet" : "mainnet", view_url: "ignored" } }] }], unreadable: 0, max_proof_bytes: 1048576 });
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -97,6 +97,15 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
   // Walrus proof helpers (v1.3.4.1)
   assert.strictEqual(L.cleanBlobId("  " + BLOB1 + " "), BLOB1);
+  // networks (v1.3.4.5): the link follows the network the server read the blob from; a proof with no network is a testnet one
+  assert.strictEqual(L.blobUrl(BLOB1, "mainnet"), "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" + BLOB1);
+  assert.strictEqual(L.blobUrl(BLOB1, "testnet"), "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BLOB1);
+  assert.strictEqual(L.blobUrl(BLOB1), L.blobUrl(BLOB1, "testnet"));
+  [null, "", "devnet", "MAINNET", "main net", "https://evil.example", 7, {}].forEach((bad) => assert.throws(() => L.blobUrl(BLOB1, bad), String(bad)));
+  assert.strictEqual(L.cleanNetwork(" mainnet "), "mainnet"); assert.strictEqual(L.cleanNetwork("testnet"), "testnet");
+  ["", "devnet", "Mainnet", null, undefined, "mainnet,testnet"].forEach((bad) => assert.throws(() => L.cleanNetwork(bad), String(bad)));
+  assert.strictEqual(L.networkOf({}), "testnet"); assert.strictEqual(L.networkOf({ network: "mainnet" }), "mainnet");
+  assert.strictEqual(L.networkOf({ network: "devnet" }), null); assert.strictEqual(L.networkOf(null), null);
   ["", "short", BLOB1 + "x", BLOB1.slice(0, 42) + "=", BLOB1.slice(0, 42) + "/", "<img src=x onerror=alert(1)>" + "A".repeat(20), null, undefined].forEach((bad) => assert.throws(() => L.cleanBlobId(bad), String(bad)));
   assert.strictEqual(L.blobUrl(BLOB1), "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BLOB1);
   assert.throws(() => L.blobUrl("../../etc/passwd"));
@@ -145,14 +154,17 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.ok(/Your escrow milestones/.test(root.textContent) && /Milestone 0/.test(root.textContent) && /Milestone 2/.test(root.textContent));
   assert.ok(/Proof needed/.test(root.textContent) && /Proof recorded/.test(root.textContent) && /Released/.test(root.textContent));
   assert.ok(/does not show that the work is good/.test(root.textContent), "the section says what a proof does not show");
-  assert.ok(hrefs().includes(L.blobUrl(BLOB2)) && hrefs().includes(L.blobUrl(BLOB3)), "blob links are built from the blob ID");
+  assert.ok(hrefs().includes(L.blobUrl(BLOB2)) && hrefs().includes(L.blobUrl(BLOB3, "mainnet")), "blob links are built from the blob ID and its network");
+  assert.ok(!hrefs().includes(L.blobUrl(BLOB3, "testnet")), "a mainnet blob is never linked on the testnet aggregator");
+  assert.ok(/Walrus mainnet/.test(root.textContent) && /Walrus testnet/.test(root.textContent), "each recorded proof names its network (none sent means testnet)");
   assert.ok(!hrefs().some((u) => /evil\.example/.test(u)), "the server's view_url is never used as a link");
   assert.ok(hrefs().includes(L.CONFIG.explorer + "/address/0x" + "e1".repeat(20)));
   assert.strictEqual(findBtn(root, "Add the proof") !== null, true);
 
   // open the form for milestone 0; the file picker hashes in the browser and refuses a file the server could not read
   await findBtn(root, "Add the proof").listeners.click(); await tick();
-  assert.ok(/Proof for milestone 0/.test(root.textContent) && /morse --json file upload/.test(root.textContent) && /--upload-relay auto/.test(root.textContent) && /read by anyone/.test(root.textContent));
+  assert.ok(/Proof for milestone 0/.test(root.textContent) && /morse --json file upload/.test(root.textContent) && /morse --network mainnet --json file upload/.test(root.textContent) && /real SUI for gas and WAL for storage/.test(root.textContent) && /--upload-relay auto/.test(root.textContent) && /read by anyone/.test(root.textContent));
+  assert.strictEqual(byId("proof-network").value, "mainnet", "the network defaults to mainnet and is always sent");
   const fileIn = byId("proof-file");
   fileIn.files = [{ size: 2 * 1024 * 1024, arrayBuffer: async () => { throw new Error("must not be read"); } }];
   await fileIn.listeners.change(); await tick();
@@ -180,16 +192,34 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   // success: the hash is sent in lower case, the form closes and the milestone shows its proof
   proofReply = null;
   await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
-  assert.deepStrictEqual(proofPosts[1], { blob_id: BLOB1, sha256: SHA1 });
+  assert.deepStrictEqual(proofPosts[1], { blob_id: BLOB1, sha256: SHA1, network: "mainnet" });
   assert.strictEqual(byId("proof-form"), null, "the form closes after a recorded proof");
   assert.ok(hrefs().includes(L.blobUrl(BLOB1)) && /48 bytes/.test(root.textContent));
   assert.strictEqual(findBtn(root, "Add the proof"), null, "no milestone still needs a proof");
+
+  // the contractor can name testnet instead; what is sent is exactly the chosen network
+  await findBtn(root, "Replace the proof").listeners.click(); await tick();
+  byId("proof-network").value = "testnet"; byId("proof-blob").value = BLOB1; byId("proof-sha").value = SHA1;
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  assert.deepStrictEqual(proofPosts[2], { blob_id: BLOB1, sha256: SHA1, network: "testnet" });
+  await findBtn(root, "Replace the proof").listeners.click(); await tick();
+  byId("proof-network").value = "devnet"; byId("proof-blob").value = BLOB1; byId("proof-sha").value = SHA1;
+  await findBtn(root, "Verify and record the proof").listeners.click(); await tick();
+  assert.strictEqual(proofPosts.length, 3, "a network that is not mainnet or testnet sends nothing");
+  assert.ok(/Choose the Walrus network/.test(document.body.textContent));
+  await cancelProof();
 
   // a recorded proof can be replaced; the form can be cancelled
   await findBtn(root, "Replace the proof").listeners.click(); await tick();
   assert.ok(/Proof for milestone 0/.test(root.textContent));
   await cancelProof();
   assert.strictEqual(byId("proof-form"), null);
+
+  // a network the page does not know is shown as unknown, with no link: a blob is never presented on a network it was not read from
+  escrowMode = "badnet";
+  await findBtn(root, "Replace the proof").listeners.click(); await tick();
+  await cancelProof();
+  assert.ok(/unknown network/.test(root.textContent) && !hrefs().includes(L.blobUrl(BLOB3, "mainnet")) && !hrefs().includes(L.blobUrl(BLOB3, "testnet")));
 
   // malformed data from the server is shown as text only: no link, no element, no crash
   escrowMode = "evil";

@@ -122,7 +122,7 @@ def _post(client, h, eid, index=0, body=BODY):
 
 def test_verify_returns_the_facts_for_the_real_bytes(agg):
     facts = asyncio.run(walrus.verify(BLOB, SHA))
-    assert facts == {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT)}
+    assert facts == {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT), "network": "testnet"}
     assert agg.urls == [f"https://aggregator.walrus-testnet.walrus.space/v1/blobs/{BLOB}"]
 
 
@@ -188,9 +188,9 @@ def test_a_redirect_from_the_aggregator_is_not_followed(agg, monkeypatch):
 
 def test_only_the_aggregator_host_is_ever_asked(agg):
     asyncio.run(walrus.verify(BLOB, SHA))
-    assert all(u.startswith("https://" + walrus.AGGREGATOR_HOST + "/v1/blobs/") for u in agg.urls)
+    assert all(u.startswith("https://" + walrus.aggregator_host("testnet") + "/v1/blobs/") for u in agg.urls)
     with pytest.raises(safe_fetch.FetchRefused):
-        asyncio.run(safe_fetch.fetch_bytes("https://evil.example/v1/blobs/" + BLOB, {walrus.AGGREGATOR_HOST}, 100))
+        asyncio.run(safe_fetch.fetch_bytes("https://evil.example/v1/blobs/" + BLOB, {walrus.aggregator_host("testnet")}, 100))
 
 
 def test_the_wrapper_holds_no_key_runs_no_program_and_prints_nothing():
@@ -352,7 +352,7 @@ def test_the_table_stores_nothing_but_what_gates_something():
     async def cols():
         async with aiosqlite.connect(config.db_path) as db:
             return [r[1] for r in await (await db.execute("PRAGMA table_info(milestone_proofs)")).fetchall()]
-    assert asyncio.run(cols()) == ["id", "business_id", "escrow_id", "milestone_index", "vendor_id", "blob_id", "sha256", "size", "verified_at"]
+    assert asyncio.run(cols()) == ["id", "business_id", "escrow_id", "milestone_index", "vendor_id", "blob_id", "sha256", "size", "verified_at", "network"]
 
 
 # ---- W3: what the contractor sees (GET /vendor/escrows)
@@ -377,7 +377,8 @@ def test_the_vendor_list_shows_a_recorded_proof_and_nothing_secret(client, agg):
     h, eid, vid = _seed()
     assert _post(client, h, eid).status_code == 200
     m = _get_escrows(client, h).json()["escrows"][0]["milestones"][0]
-    assert set(m["proof"]) == {"blob_id", "sha256", "size", "verified_at", "view_url"}
+    assert set(m["proof"]) == {"blob_id", "sha256", "size", "verified_at", "network", "view_url"}
+    assert m["proof"]["network"] == "testnet"
     assert m["proof"]["blob_id"] == BLOB and m["proof"]["sha256"] == SHA and m["proof"]["view_url"].endswith("/v1/blobs/" + BLOB)
     assert "vendor_id" not in str(m)
 
@@ -420,3 +421,175 @@ def test_only_the_newest_escrows_are_read(client, agg, monkeypatch):
     FakeEscrow.registry[other.lower()] = FakeEscrow(other)          # also V1's escrow, registered after the first
     newest = asyncio.run(models.add_escrow(1, other, "0x" + "ad" * 20))
     assert [e["id"] for e in _get_escrows(client, h).json()["escrows"]] == [newest]
+
+
+# ---- v1.3.4.5: the proof names its network, and the host for each network comes from the server's configuration
+
+TESTNET_HOST = "aggregator.walrus-testnet.walrus.space"
+MAINNET_HOST = "aggregator.walrus-mainnet.walrus.space"
+
+
+class TwoNetworks:
+    """Fake aggregators for both networks, told apart by host: each serves only the blobs stored on its own network."""
+
+    def __init__(self, monkeypatch):
+        self.blobs, self.hosts = {TESTNET_HOST: {}, MAINNET_HOST: {}}, []
+        monkeypatch.setattr(safe_fetch, "_transport", httpx.MockTransport(self.serve))
+
+        async def resolver(host):
+            return [PUBLIC]
+        monkeypatch.setattr(safe_fetch, "_resolver", resolver)
+        monkeypatch.setattr(safe_fetch, "_peer_ip", lambda response: PUBLIC)
+
+    def serve(self, request):
+        self.hosts.append(request.url.host)
+        body = self.blobs.get(request.url.host, {}).get(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(200 if body is not None else 404, content=body or b"")
+
+
+@pytest.fixture
+def nets(monkeypatch):
+    return TwoNetworks(monkeypatch)
+
+
+def test_the_two_configured_hosts_are_the_documented_ones():
+    assert (walrus.aggregator_host("testnet"), walrus.aggregator_host("mainnet")) == (TESTNET_HOST, MAINNET_HOST)   # literals on purpose
+    assert walrus.NETWORKS == ("testnet", "mainnet") and walrus.DEFAULT_NETWORK == "testnet"
+
+
+def test_a_mainnet_proof_is_read_from_the_mainnet_aggregator_only(nets):
+    nets.blobs[MAINNET_HOST][BLOB] = CONTENT
+    facts = asyncio.run(walrus.verify(BLOB, SHA, "mainnet"))
+    assert facts == {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT), "network": "mainnet"}
+    assert nets.hosts == [MAINNET_HOST]
+    assert walrus.view_url(BLOB, "mainnet") == f"https://{MAINNET_HOST}/v1/blobs/{BLOB}"
+    assert walrus.view_url(BLOB) == f"https://{TESTNET_HOST}/v1/blobs/{BLOB}"          # no network named: testnet, as before
+
+
+def test_a_blob_is_only_found_on_the_network_it_was_uploaded_to(nets):
+    nets.blobs[TESTNET_HOST][BLOB] = CONTENT                  # uploaded to testnet only
+    with pytest.raises(safe_fetch.FetchFailed):
+        asyncio.run(walrus.verify(BLOB, SHA, "mainnet"))      # so a mainnet proof of it is no proof
+    assert nets.hosts == [MAINNET_HOST]                       # and the testnet aggregator was never asked
+    assert asyncio.run(walrus.verify(BLOB, SHA, "testnet"))["network"] == "testnet"
+
+
+@pytest.mark.parametrize("network", ["devnet", "", "MAINNET", "mainnet ", "main", None, 1, ["mainnet"], "testnet/../mainnet"])
+def test_an_unsupported_network_is_refused_before_any_request(nets, network):
+    with pytest.raises(walrus.ProofRefused):
+        asyncio.run(walrus.verify(BLOB, SHA, network))
+    with pytest.raises(walrus.ProofRefused):
+        walrus.view_url(BLOB, network)
+    assert nets.hosts == []
+
+
+def test_the_host_comes_from_the_servers_configuration_and_is_the_only_one_allowed(nets, monkeypatch):
+    monkeypatch.setattr(config, "walrus_aggregator_mainnet", "walrus.example.org")
+    seen = {}
+
+    async def spy(url, hosts, max_bytes, headers=None):
+        seen.update(url=url, hosts=set(hosts))
+        return CONTENT
+    monkeypatch.setattr(safe_fetch, "fetch_bytes", spy)
+    asyncio.run(walrus.verify(BLOB, SHA, "mainnet"))
+    assert seen == {"url": f"https://walrus.example.org/v1/blobs/{BLOB}", "hosts": {"walrus.example.org"}}
+
+
+@pytest.mark.parametrize("host", ["", "https://walrus.example.org", "walrus.example.org/path", "a b.example.org", "user@walrus.example.org",
+                                  "walrus.example.org:8443", "-walrus.example.org", "walrus.example.org\nevil.example"])
+def test_a_bad_aggregator_setting_fails_closed(nets, monkeypatch, host):
+    monkeypatch.setattr(config, "walrus_aggregator_mainnet", host)
+    with pytest.raises(walrus.ProofRefused, match="could not be checked"):
+        asyncio.run(walrus.verify(BLOB, SHA, "mainnet"))
+    assert nets.hosts == []
+
+
+def test_the_request_cannot_choose_the_host(client, nets, monkeypatch):
+    h, eid, _ = _seed()
+    nets.blobs[MAINNET_HOST][BLOB] = CONTENT
+    for extra in ({"network": "mainnet", "host": "evil.example"}, {"network": "https://evil.example"}, {"aggregator": "evil.example"}):
+        assert _post(client, h, eid, 0, {**BODY, **extra}).status_code == 422
+    assert nets.hosts == []
+
+
+def test_a_contractor_records_a_mainnet_proof_and_the_network_is_kept(client, nets):
+    h, eid, vid = _seed()
+    nets.blobs[MAINNET_HOST][BLOB] = CONTENT
+    r = _post(client, h, eid, 0, {**BODY, "network": "mainnet"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["network"] == "mainnet" and j["view_url"] == f"https://{MAINNET_HOST}/v1/blobs/{BLOB}" and "Walrus mainnet" in j["note"]
+    assert asyncio.run(models.get_milestone_proof(1, eid, 0))["network"] == "mainnet"
+    m = _get_escrows(client, h).json()["escrows"][0]["milestones"][0]["proof"]
+    assert m["network"] == "mainnet" and m["view_url"] == j["view_url"]
+    assert nets.hosts == [MAINNET_HOST]
+
+
+def test_a_proof_without_a_network_is_a_testnet_proof(client, nets):
+    h, eid, _ = _seed()
+    nets.blobs[TESTNET_HOST][BLOB] = CONTENT
+    r = _post(client, h, eid)                      # BODY names no network
+    assert r.status_code == 200 and r.json()["network"] == "testnet" and nets.hosts == [TESTNET_HOST]
+    assert asyncio.run(models.get_milestone_proof(1, eid, 0))["network"] == "testnet"
+
+
+@pytest.mark.parametrize("network", ["devnet", "", "Mainnet", None, 7])
+def test_a_bad_network_is_refused_before_anything_is_read(client, nets, network):
+    h, eid, _ = _seed()
+    assert _post(client, h, eid, 0, {**BODY, "network": network}).status_code == 422
+    assert nets.hosts == [] and asyncio.run(models.get_milestone_proof(1, eid, 0)) is None
+
+
+def test_naming_the_wrong_network_records_nothing_and_says_which(client, nets):
+    h, eid, _ = _seed()
+    nets.blobs[TESTNET_HOST][BLOB] = CONTENT       # the file is on testnet; the contractor says mainnet
+    r = _post(client, h, eid, 0, {**BODY, "network": "mainnet"})
+    assert r.status_code == 502 and "Walrus mainnet could not be read" in r.json()["detail"] and "other network" in r.json()["detail"]
+    assert asyncio.run(models.get_milestone_proof(1, eid, 0)) is None
+    assert nets.hosts == [MAINNET_HOST]
+
+
+def test_a_testnet_proof_can_be_replaced_by_a_mainnet_one_until_a_release_starts(client, nets):
+    h, eid, _ = _seed()
+    nets.blobs[TESTNET_HOST][BLOB] = CONTENT
+    assert _post(client, h, eid).status_code == 200
+    nets.blobs[MAINNET_HOST][BLOB_2] = b"the mainnet deliverable"
+    new = {"blob_id": BLOB_2, "sha256": hashlib.sha256(b"the mainnet deliverable").hexdigest(), "network": "mainnet"}
+    assert _post(client, h, eid, 0, new).status_code == 200
+    row = asyncio.run(models.get_milestone_proof(1, eid, 0))
+    assert (row["blob_id"], row["network"]) == (BLOB_2, "mainnet")
+    assert asyncio.run(models.claim_escrow_release(1, eid, 0, "0x" + "ad" * 20, "0x" + "ab" * 32)) is True
+    assert _post(client, h, eid, 0, BODY).status_code == 409           # locked once a release starts, on either network
+
+
+def test_the_public_proof_list_names_the_network_and_links_to_that_network(client, nets):
+    h, eid, vid = _seed()
+    assert asyncio.run(models.set_milestone_proof(1, eid, 2, vid, BLOB, SHA, len(CONTENT), "mainnet")) == "ok"   # milestone 2 is released in the snapshot
+    j = client.get(f"/escrows/{ESC}/proofs").json()
+    assert [(p["milestone"], p["network"], p["view_url"]) for p in j["proofs"]] == [(2, "mainnet", f"https://{MAINNET_HOST}/v1/blobs/{BLOB}")]
+
+
+def test_a_bad_aggregator_setting_does_not_break_the_page_that_lists_proofs(client, nets, monkeypatch):
+    h, eid, vid = _seed()
+    asyncio.run(models.set_milestone_proof(1, eid, 2, vid, BLOB, SHA, len(CONTENT), "mainnet"))
+    monkeypatch.setattr(config, "walrus_aggregator_mainnet", "not a host")
+    r = client.get(f"/escrows/{ESC}/proofs")
+    assert r.status_code == 200 and r.json()["proofs"][0]["network"] == "mainnet" and r.json()["proofs"][0]["view_url"] is None
+
+
+def test_a_database_from_before_v1_3_4_5_gains_the_network_column_and_reads_testnet(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE milestone_proofs (id INTEGER PRIMARY KEY AUTOINCREMENT, business_id INTEGER NOT NULL, escrow_id INTEGER NOT NULL, "
+                "milestone_index INTEGER NOT NULL, vendor_id INTEGER NOT NULL, blob_id TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, "
+                "verified_at REAL NOT NULL, UNIQUE (business_id, escrow_id, milestone_index), UNIQUE (business_id, blob_id))")
+    con.execute("INSERT INTO milestone_proofs (business_id, escrow_id, milestone_index, vendor_id, blob_id, sha256, size, verified_at) "
+                "VALUES (1, 1, 0, 1, ?, ?, 48, 1.0)", (BLOB, SHA))
+    con.commit()
+    con.close()
+    monkeypatch.setattr(config, "db_path", str(path))
+    asyncio.run(models.init_db())
+    asyncio.run(models.init_db())     # running it again changes nothing
+    assert asyncio.run(models.get_milestone_proof(1, 1, 0))["network"] == "testnet"
+    assert [p["network"] for p in asyncio.run(models.list_milestone_proofs(1, 1))] == ["testnet"]

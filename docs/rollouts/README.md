@@ -22,6 +22,7 @@ Testnet USDC. The business in every record is the builder's own.
 | Oct 31 | [Earned vendors, first live run: one graduation](2026-10-31-earned-vendors-graduation-live.md) | v1.3.3 | `VENDOR_GRADUATED` hash `4dc3a786...28d1`, ledger sequence 26, no payment; revocation not run live |
 | Nov 7 | [Autopay for an earned vendor, first live run](2026-11-07-autopay-live.md) | v1.3.3.1 | `VENDOR_AUTOPAY_ON` `724dc1b7...d859`, payment `0x2d07a50b...e3cb1e` (0.01 USDC, shadow, `auto`, block 71109657), `VENDOR_AUTOPAY_OFF` `51a9be1d...7d02`; `/stats` unchanged; turn-offs by a hold, escalation, refusal or disagreement not run live |
 | Dec 6 | [Walrus proof of a milestone, first live run](2026-12-06-walrus-proof-live.md) | v1.3.4.1 | new escrow `0xD6A29802...b81981`; blob `MbqU0101...DvVo` recorded as proof; milestone 0 released (commit `0x7fd1497b...8588`, release `0x47dfc059...717b95`, block 75924225); milestone 1 held with no proof; a stalled RPC endpoint found and replaced |
+| Dec 12 | [Walrus mainnet proof of a milestone, first live run](2026-12-12-walrus-mainnet-live.md) | v1.3.4.5 | blob `w3EhzGimux...LfEU` on Walrus mainnet, read back with a matching SHA-256 and recorded as the proof of milestone 1; milestone 1 (0.10 USDC) released on the Arc Testnet escrow (commit `0x0c4b570c...7ab2`, release `0x72304d8c...5c5d`) |
 
 ## Shipped but with no live run recorded here
 

@@ -13,8 +13,12 @@ import hashlib
 import re
 
 from agent import safe_fetch
+from agent.config import config
 
-AGGREGATOR_HOST = "aggregator.walrus-testnet.walrus.space"  # read on Dec 5 from `morse file upload --json` (viewUrl)
+NETWORKS = ("testnet", "mainnet")
+DEFAULT_NETWORK = "testnet"
+NETWORK_PATTERN = r"^(testnet|mainnet)$"
+_HOST = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$")
 MAX_PROOF_BYTES = 1024 * 1024
 BLOB_ID_PATTERN = r"^[A-Za-z0-9_-]{43}$"       # 32 bytes, url-safe base64 without padding
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
@@ -30,10 +34,25 @@ class ProofRefused(Exception):
         self.status = status
 
 
-def view_url(blob_id: str) -> str:
+def valid_network(network) -> bool:
+    return isinstance(network, str) and network in NETWORKS
+
+
+def aggregator_host(network: str) -> str:
+    """The configured aggregator host for one network. Raises ProofRefused for a network that is not supported and
+    safe_fetch.FetchRefused when the configured value is not a bare host name (a bad setting fails closed)."""
+    if not valid_network(network):
+        raise ProofRefused("That Walrus network is not supported; use testnet or mainnet")
+    host = (config.walrus_aggregator_mainnet if network == "mainnet" else config.walrus_aggregator_testnet).strip().lower()
+    if not _HOST.fullmatch(host):
+        raise safe_fetch.FetchRefused("The Walrus aggregator is not configured correctly")
+    return host
+
+
+def view_url(blob_id: str, network: str = DEFAULT_NETWORK) -> str:
     if not valid_blob_id(blob_id):
         raise ProofRefused("That blob ID is not valid")
-    return f"https://{AGGREGATOR_HOST}/v1/blobs/{blob_id}"
+    return f"https://{aggregator_host(network)}/v1/blobs/{blob_id}"
 
 
 def valid_blob_id(blob_id) -> bool:
@@ -44,14 +63,15 @@ def valid_sha256(value) -> bool:
     return isinstance(value, str) and _SHA256.fullmatch(value) is not None
 
 
-async def verify(blob_id: str, declared_sha256: str) -> dict:
-    """Reads the blob and checks it against the declared SHA-256. Returns the facts that are recorded and hashed:
-    {kind, blob_id, sha256, size}. Raises ProofRefused (the proof is wrong) or safe_fetch.FetchFailed (Walrus could not be
-    read: nothing is concluded either way)."""
-    if not valid_blob_id(blob_id) or not valid_sha256(declared_sha256):
-        raise ProofRefused("The blob ID or the SHA-256 is not valid")
+async def verify(blob_id: str, declared_sha256: str, network: str = DEFAULT_NETWORK) -> dict:
+    """Reads the blob from the named network's aggregator and checks it against the declared SHA-256. Returns the facts that
+    are recorded and hashed: {kind, blob_id, sha256, size, network}. Raises ProofRefused (the proof is wrong) or
+    safe_fetch.FetchFailed (Walrus could not be read: nothing is concluded either way)."""
+    if not valid_blob_id(blob_id) or not valid_sha256(declared_sha256) or not valid_network(network):
+        raise ProofRefused("The blob ID, the SHA-256 or the network is not valid")
     try:
-        body = await safe_fetch.fetch_bytes(view_url(blob_id), {AGGREGATOR_HOST}, MAX_PROOF_BYTES)
+        host = aggregator_host(network)
+        body = await safe_fetch.fetch_bytes(view_url(blob_id, network), {host}, MAX_PROOF_BYTES)
     except safe_fetch.FetchRefused as e:
         raise ProofRefused(f"The blob could not be checked: {e}")
     if not body:
@@ -59,4 +79,4 @@ async def verify(blob_id: str, declared_sha256: str) -> dict:
     actual = hashlib.sha256(body).hexdigest()
     if actual != declared_sha256:
         raise ProofRefused("The blob's content does not match the SHA-256 you gave")
-    return {"kind": "walrus_blob", "blob_id": blob_id, "sha256": actual, "size": len(body)}
+    return {"kind": "walrus_blob", "blob_id": blob_id, "sha256": actual, "size": len(body), "network": network}

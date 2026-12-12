@@ -104,8 +104,8 @@ def reasoning_text(escrow_address: str, index: int, snapshot: dict, assessment: 
     m = snapshot["milestones"][index]
     canonical = json.dumps(facts, sort_keys=True, separators=(",", ":"))
     proof = facts.get("walrus")
-    proof_sentence = (f"Deliverable proof: Walrus blob {proof['blob_id']} with SHA-256 {proof['sha256']} ({proof['size']} bytes), read from the "
-                      "aggregator when this decision was made. " if isinstance(proof, dict) and proof.get("kind") == "walrus_blob"
+    proof_sentence = (f"Deliverable proof: Walrus {proof.get('network', 'testnet')} blob {proof['blob_id']} with SHA-256 {proof['sha256']} "
+                      f"({proof['size']} bytes), read from the aggregator when this decision was made. " if isinstance(proof, dict) and proof.get("kind") == "walrus_blob"
                       else "No Walrus proof of the deliverable verified when this decision was made. ")
     return (
         f"Escrow {escrow_address.lower()}, milestone {index}: {m['amount_usdc']} USDC to the contractor {snapshot['contractor'].lower()}. "

@@ -8,7 +8,7 @@
 ![CI](https://github.com/MusaAis/CeedeBooks/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Foundry tests](https://img.shields.io/badge/forge%20tests-111%2F111%20passing-brightgreen)
-![Python tests](https://img.shields.io/badge/pytest-867%2F867%20passing-brightgreen)
+![Python tests](https://img.shields.io/badge/pytest-905%2F905%20passing-brightgreen)
 ![Network](https://img.shields.io/badge/Arc-Testnet-informational)
 
 CeedeBooks checks each invoice against a purchase order and an independently confirmed receipt, then pays, holds or escalates it. Spending limits are enforced by a smart contract, never by a prompt, and every decision is hash-logged before money moves.
@@ -28,11 +28,11 @@ Most small businesses pay bills from a spreadsheet, a chat thread and a bank app
 A contractor's deliverable for each escrow milestone is stored on [Walrus](https://www.walrus.xyz) with the [Morse](https://www.npmjs.com/package/@arcadiasystems/morse-cli) CLI, and the agent will not release the milestone's USDC on Arc until a proof of that file is verified.
 
 1. The contractor uploads the deliverable with `morse --json --upload-relay auto file upload <file> --public` from their own machine and key. The server holds no Sui key and runs no Morse.
-2. In the vendor portal they record the blob ID and the file's SHA-256. The server reads the blob from the Walrus testnet aggregator (one allowed host, public addresses only, no redirects, 1 MiB cap), hashes the bytes and keeps the proof only if the hash matches.
-3. The agent's dry run and release read the blob again. With no verified proof the verdict is a recorded hold and nothing is sent; with one, the hash of the facts sent to `releaseMilestone` includes the blob ID, its SHA-256 and its size, so the release on Arc names the exact file that was checked.
-4. The proof page shows, for each released milestone, the blob (linked to the aggregator), the SHA-256, the size and the Arc release transaction. The vendor portal and the admin site show the proof state before anything is released.
+2. In the vendor portal they record the blob ID, the file's SHA-256 and the network (testnet or mainnet). The server reads the blob from that network's aggregator (one host set in its configuration, public addresses only, no redirects, 1 MiB cap), hashes the bytes and keeps the proof only if the hash matches. The network is recorded with the proof and is part of the evidence hash.
+3. The agent's dry run and release read the blob again. With no verified proof the verdict is a recorded hold and nothing is sent; with one, the hash of the facts sent to `releaseMilestone` includes the blob ID, its SHA-256, its size and its network, so the release on Arc names the exact file that was checked.
+4. The proof page shows, for each released milestone, the blob (linked to the aggregator of its network), the SHA-256, the size and the Arc release transaction. The vendor portal and the admin site show the proof state before anything is released.
 
-Run live on Dec 6: one 258-byte file recorded as proof, 0.05 USDC released with the blob named in the evidence hash, and a second milestone with no proof held ([record](docs/rollouts/2026-12-06-walrus-proof-live.md)).
+Run live on Dec 6: one 258-byte file recorded as proof, 0.05 USDC released with the blob named in the evidence hash, and a second milestone with no proof held ([record](docs/rollouts/2026-12-06-walrus-proof-live.md)). Run live again on Dec 12 with a Walrus mainnet blob: a 116-byte file uploaded with Morse, read back, recorded as proof and named in the evidence hash behind a 0.10 USDC release on Arc Testnet ([record](docs/rollouts/2026-12-12-walrus-mainnet-live.md)).
 
 What this does not do: the escrow contract cannot read Walrus, so the check is made by the backend and the approver's own release on the contract is not gated by it. A proof shows that a file with those exact bytes was readable on Walrus when it was checked, not that the work is good. Details and the commands that were run: [walrus.md](docs/walrus.md).
 
@@ -46,7 +46,7 @@ What this does not do: the escrow contract cannot read Walrus, so the check is m
 | Vendor portal and business registration | [portal.ceedebooks.xyz](https://portal.ceedebooks.xyz), [registration](https://portal.ceedebooks.xyz/business.html) |
 | Walrus milestone proofs | on the [proof page](https://ceedebooks.xyz) (Milestone escrows section), recorded from the vendor portal |
 | Agent manifest | [`/.well-known/agent.json`](https://api.ceedebooks.xyz/.well-known/agent.json) |
-| Status | **v1.3.4.4**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
+| Status | **v1.3.4.5**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
 
 Everything runs on testnet with test USDC. The limits are in the [trust model](docs/trust-model.md).
 
@@ -67,7 +67,7 @@ No wallet needed.
 | What | Result |
 |---|---|
 | Foundry tests | 111 passing |
-| Python tests | 867 passing |
+| Python tests | 905 passing |
 | Node suites | 6 runs passing, CI on every push |
 | Live payment, Arc Testnet | 2.20 USDC, verified on-chain: [evidence](docs/evidence.md) |
 | Contract refusal, Arc Testnet | an unapproved vendor refused, anchored on-chain: [record](docs/rollouts/2026-10-15-red-team.md) |
@@ -83,7 +83,7 @@ All live proofs, with transaction links: [evidence](docs/evidence.md).
 |---|---|---|
 | Arc Testnet, spending contract | [`contracts/BudgetEnforcer.sol`](contracts/BudgetEnforcer.sol), [`BudgetEnforcerV2.sol`](contracts/BudgetEnforcerV2.sol), [`BudgetFactory.sol`](contracts/BudgetFactory.sol) | [domain payment](docs/rollouts/2026-10-02-domain-payment.md) |
 | Arc Testnet, ledger anchor and escrow | [`contracts/LedgerAnchor.sol`](contracts/LedgerAnchor.sol), [`MilestoneEscrow.sol`](contracts/MilestoneEscrow.sol) | [anchor](docs/rollouts/2026-10-12-first-ledger-anchor.md), [escrow](docs/rollouts/2026-10-28-escrow-release-live.md) |
-| Walrus, through the Morse CLI | [`agent/walrus.py`](agent/walrus.py), [`agent/safe_fetch.py`](agent/safe_fetch.py), the gate in [`agent/escrow_release.py`](agent/escrow_release.py) | [live run](docs/rollouts/2026-12-06-walrus-proof-live.md), [commands](docs/walrus.md) |
+| Walrus, through the Morse CLI | [`agent/walrus.py`](agent/walrus.py), [`agent/safe_fetch.py`](agent/safe_fetch.py), the gate in [`agent/escrow_release.py`](agent/escrow_release.py) | live runs: [Dec 6, testnet](docs/rollouts/2026-12-06-walrus-proof-live.md) and [Dec 12, mainnet](docs/rollouts/2026-12-12-walrus-mainnet-live.md), [commands](docs/walrus.md) |
 | Circle developer-controlled wallets | [`agent/wallet_setup.py`](agent/wallet_setup.py), [`agent/contract.py`](agent/contract.py) | every payment in [evidence](docs/evidence.md) |
 | Circle Gateway | [`agent/gateway.py`](agent/gateway.py), [`scripts/gateway_deposit.py`](scripts/gateway_deposit.py) | [deposit](docs/rollouts/2026-10-15-gateway-deposit.md) |
 | USDC on Arc | [`agent/contract.py`](agent/contract.py), [`agent/config.py`](agent/config.py) | [architecture](docs/architecture.md) |

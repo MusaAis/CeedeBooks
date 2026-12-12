@@ -6,7 +6,7 @@ This page says how a contractor's deliverable is stored on Walrus with Morse, ho
 
 A contractor uploads the deliverable for one milestone to Walrus with the Morse CLI, from their own machine and with their own Sui key. They then give the server two things: the blob ID and the SHA-256 of the file.
 
-The server holds no Sui key and no WAL. It reads the blob from the Walrus testnet aggregator, hashes the bytes and keeps the proof only if the hash matches the one given.
+The server holds no Sui key and no WAL. It reads the blob from the aggregator of the network the proof names, testnet or mainnet, hashes the bytes and keeps the proof only if the hash matches the one given.
 
 A verified proof shows that a blob with these exact bytes was readable on Walrus at the time of the check. It does not show that the work is good. The escrow contract cannot read Walrus; the check is made by the backend, and the approver's own override on the contract is not gated by it.
 
@@ -78,9 +78,10 @@ The answer was `http=200 bytes=48`, and both files hash to `9b5b790c52ade03409d7
 ## How the server checks a proof
 
 - Route: `POST /vendor/escrows/{id}/milestones/{index}/proof`, signed-in vendor only. The vendor's wallet must be the escrow's contractor, read from the chain.
-- Fetch: `agent/walrus.py` calls `agent/safe_fetch.py` with the aggregator host as the only allowed host: https, public addresses only, no redirects, 1 MiB cap, six seconds.
+- Fetch: `agent/walrus.py` calls `agent/safe_fetch.py` with the aggregator host of the named network as the only allowed host: https, public addresses only, no redirects, 1 MiB cap, six seconds. The host for each network is a server setting, never part of the request.
 - Result: the proof is stored only if the SHA-256 of the fetched bytes equals the one given. A missing blob or an unreachable aggregator stores nothing.
 - One blob proves one milestone of a business. A proof can be replaced until a release of that milestone is claimed.
+- The network (`testnet` by default, or `mainnet`) is stored with the proof and is part of the facts that are hashed. A blob that exists only on the other network is not found, so nothing is recorded.
 
 ## How the release uses it
 
@@ -91,6 +92,20 @@ The agent's dry run and its release both read the stored blob again. The facts t
 - A proof replaced between the dry run and the release: the release answers 409 and asks for a new dry run.
 - A milestone above the agent's limit still goes to the approver, and the approver's own release on the contract is not gated by any proof.
 
+## Mainnet (v1.3.4.5)
+
+Walrus mainnet runs on Sui mainnet. Storage costs WAL and the transactions cost SUI; there is no faucet. Walrus runs no public publisher on mainnet, so an upload goes through the Morse CLI (with its upload relay, which takes a small tip in SUI). The facts below are from the Walrus network reference and the Morse 0.14.0 README, read on Dec 12.
+
+| | Testnet | Mainnet |
+|---|---|---|
+| Aggregator host | `aggregator.walrus-testnet.walrus.space` | `aggregator.walrus-mainnet.walrus.space` |
+| Morse | the default network | `--network mainnet`, or a profile made with `morse config add mainnet --network mainnet --upload-relay auto` |
+| Cost | test tokens | real SUI (gas) and WAL (storage) |
+
+The upload command for mainnet is `morse --network mainnet --json --upload-relay auto file upload <file> --public -n <name>`. Global options go before the subcommand. The `--json` output carries a `network` field. The proof needs the `blobId`, not the `fileId`.
+
+Server settings: `WALRUS_AGGREGATOR_TESTNET_HOST` and `WALRUS_AGGREGATOR_MAINNET_HOST` (bare host names; the defaults are the two above). Run live on Dec 12: a mainnet upload with Morse, a read back from the mainnet aggregator with a matching SHA-256, a proof recorded with network `mainnet` and a release that names it ([record](rollouts/2026-12-12-walrus-mainnet-live.md)). Only Walrus is on mainnet; the escrow stays on Arc Testnet.
+
 ## The live run (Dec 6)
 
 A new escrow, a proof recorded in the vendor portal, a release of 0.05 USDC and a hold on a milestone with no proof were run on Arc and Walrus testnet. The transactions, hashes and what failed are in the [rollout record](rollouts/2026-12-06-walrus-proof-live.md).
@@ -99,7 +114,7 @@ A new escrow, a proof recorded in the vendor portal, a release of 0.05 USDC and 
 
 - Vendor portal: the vendor sees their escrows (`GET /vendor/escrows`), each milestone's state and proof, and an upload form for a pending milestone. The browser hashes the file and sends only the blob ID and the hash.
 - Admin site: a "Walrus proof" column, the proof on the dry run and in the release confirmation.
-- Proof page (public): for each released milestone, the blob ID linked to the aggregator, the SHA-256, the size and the Arc release transaction. The link is built in the browser from the blob ID.
+- Proof page (public): for each released milestone, the network, the blob ID linked to that network's aggregator, the SHA-256, the size and the Arc release transaction. The link is built in the browser from the blob ID and the network.
 
 ## What has not been checked
 

@@ -300,9 +300,14 @@ const zero = "0x" + "00".repeat(32);
     assert.deepStrictEqual(V.escrowView(esc, null, null, EX).decisions, []);
     // Walrus proofs: only on a chain-released milestone, link built from the blob ID, tx from the release decision
     const BL = "A".repeat(43), SH = "e".repeat(64);
-    const pr = { proofs: [{ milestone: 0, blob_id: BL, sha256: SH, size: 48, view_url: "https://evil.example/x" }, { milestone: 1, blob_id: BL, sha256: SH, size: 48 }] };
+    const pr = { proofs: [{ milestone: 0, blob_id: BL, sha256: SH, size: 48, network: "mainnet", view_url: "https://evil.example/x" }, { milestone: 1, blob_id: BL, sha256: SH, size: 48 }] };
     const wv = V.escrowView(esc, dec, null, EX, pr);
-    assert.deepStrictEqual(wv.milestones[0].proof, { blobId: BL, sha256: SH, size: 48, viewUrl: "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BL, txUrl: EX + "/tx/" + tx });
+    assert.deepStrictEqual(wv.milestones[0].proof, { blobId: BL, sha256: SH, size: 48, network: "mainnet", viewUrl: "https://aggregator.walrus-mainnet.walrus.space/v1/blobs/" + BL, txUrl: EX + "/tx/" + tx });
+    // the link follows the network the proof names; none sent (a server older than v1.3.4.5) means testnet; any other value is no proof at all
+    const one = (net) => V.escrowView(esc, dec, null, EX, { proofs: [{ milestone: 0, blob_id: BL, sha256: SH, size: 48, ...net }] }).milestones[0].proof;
+    assert.deepStrictEqual([one({}).network, one({}).viewUrl], ["testnet", "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BL]);
+    assert.strictEqual(one({ network: "testnet" }).viewUrl, "https://aggregator.walrus-testnet.walrus.space/v1/blobs/" + BL);
+    for (const bad of ["devnet", "", "MAINNET", null, 7, {}, ["mainnet"], "https://evil.example"]) assert.strictEqual(one({ network: bad }), null, "network " + JSON.stringify(bad) + " is not shown as a proof");
     assert.strictEqual(wv.milestones[1].proof, null, "a pending milestone shows no proof even if the server lists one");
     assert.strictEqual(V.escrowView(esc, dec, null, EX).milestones[0].proof, null);
     assert.strictEqual(V.escrowView(esc, dec, null, EX, { proofs: [{ milestone: 0, blob_id: "<img src=x>", sha256: SH, size: 1 }] }).milestones[0].proof, null);

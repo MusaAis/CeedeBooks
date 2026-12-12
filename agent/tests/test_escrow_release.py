@@ -46,9 +46,9 @@ OPEN = {**MERGED, "merged": False, "merged_at": None, "merge_commit_sha": None}
 CONTENT = b"CeedeBooks Walrus demo deliverable, milestone 1\n"
 SHA = hashlib.sha256(CONTENT).hexdigest()
 BLOB = "XwOOvzMx4Cv8FXH1fVJbsiK9Dlfyg16dNG1kQYS7eYQ"
-WALRUS = {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT)}
+WALRUS = {"kind": "walrus_blob", "blob_id": BLOB, "sha256": SHA, "size": len(CONTENT), "network": "testnet"}
 READY = {**MERGED, "walrus": WALRUS}      # a merged pull request and a verified proof: everything the agent needs
-AGGREGATOR = {"blobs": {BLOB: CONTENT}, "status": 200}   # what the fake Walrus aggregator serves; reset for every test
+AGGREGATOR = {"blobs": {BLOB: CONTENT}, "mainnet_blobs": {}, "status": 200}   # what the fake Walrus aggregators serve (testnet, mainnet); reset for every test
 
 
 # ---- the agent's verdict (pure)
@@ -115,7 +115,7 @@ def test_the_reasoning_text_is_code_written_and_carries_the_evidence_facts():
     text = escrow_release.reasoning_text(ESC, 0, s, a, READY, "0x" + "ab" * 32)
     assert ESC in text and "milestone 0" in text and "0.1 USDC" in text and "Verdict: release" in text
     assert '"merge_commit_sha":"' + "c" * 40 + '"' in text and "neither shows that the requirements are met" in text
-    assert f"Walrus blob {BLOB} with SHA-256 {SHA}" in text and f'"blob_id":"{BLOB}"' in text
+    assert f"Walrus testnet blob {BLOB} with SHA-256 {SHA}" in text and f'"blob_id":"{BLOB}"' in text
     assert "0x" + "11" * 32 in text and "0x" + "ab" * 32 in text
 
 
@@ -310,8 +310,9 @@ def _github(monkeypatch, facts=None, status=200):
 
     def serve(request):
         sent.append(str(request.url))
-        if request.url.host == "aggregator.walrus-testnet.walrus.space":
-            blob = AGGREGATOR["blobs"].get(request.url.path.rsplit("/", 1)[-1])
+        if request.url.host in ("aggregator.walrus-testnet.walrus.space", "aggregator.walrus-mainnet.walrus.space"):
+            served = AGGREGATOR["mainnet_blobs"] if request.url.host.endswith("mainnet.walrus.space") else AGGREGATOR["blobs"]
+            blob = served.get(request.url.path.rsplit("/", 1)[-1])
             return httpx.Response(AGGREGATOR["status"] if AGGREGATOR["status"] != 200 else (200 if blob is not None else 404), content=blob or b"")
         if status != 200:
             return httpx.Response(status, json={})
@@ -333,7 +334,7 @@ def _setup(client, monkeypatch, proof=True, **kw):
     esc = fake(ESC, **kw)
     r = client.post("/admin/escrows", json={"address": ESC}, headers=h)
     assert r.status_code == 200, r.text
-    AGGREGATOR.update(blobs={BLOB: CONTENT}, status=200)
+    AGGREGATOR.update(blobs={BLOB: CONTENT}, mainnet_blobs={}, status=200)
     if proof:   # the contractor's verified proof of milestone 0 (the route that records it is tested in test_walrus)
         assert asyncio.run(models.set_milestone_proof(1, r.json()["id"], 0, 1, BLOB, SHA, len(CONTENT))) == "ok"
     wire = Wire(monkeypatch)
@@ -839,7 +840,7 @@ def test_a_release_records_the_blob_in_the_signed_reasoning(client, monkeypatch)
     b = _release(client, h, eid, evidence_hash=ev).json()
     assert b["sent"] is True and b["verdict"] == "release"
     row = _audit()[0]
-    assert f"Walrus blob {BLOB} with SHA-256 {SHA}" in row["reasoning"] and ev in row["reasoning"]
+    assert f"Walrus testnet blob {BLOB} with SHA-256 {SHA}" in row["reasoning"] and ev in row["reasoning"]
     assert wire.calls[1][3][1] == ev        # the evidence hash on the chain is the one over the facts that name the blob
 
 
@@ -915,7 +916,7 @@ def test_a_proof_row_of_another_business_never_counts_for_this_businesss_escrow(
     r = client.post("/admin/escrows", json={"address": esc2_address}, headers=h2)
     assert r.status_code == 200, r.text
     eid2 = r.json()["id"]
-    AGGREGATOR.update(blobs={BLOB: CONTENT}, status=200)
+    AGGREGATOR.update(blobs={BLOB: CONTENT}, mainnet_blobs={}, status=200)
     # a stray proof row filed under business 1 for business 2's escrow: it must not be read when business 2 decides
     assert asyncio.run(models.set_milestone_proof(1, eid2, 0, 1, BLOB, SHA, len(CONTENT))) == "ok"
     dry = _dry(client, h2, eid2).json()
@@ -937,7 +938,7 @@ def test_the_admin_escrow_list_and_detail_carry_the_recorded_proofs(client, monk
     for body in (client.get("/admin/escrows", headers=h).json()["escrows"][0], client.get(f"/admin/escrows/{eid}", headers=h).json()):
         assert [p["index"] for p in body["proofs"]] == [0]
         p = body["proofs"][0]
-        assert set(p) == {"index", "blob_id", "sha256", "size", "verified_at", "view_url"} and p["blob_id"] == BLOB
+        assert set(p) == {"index", "blob_id", "sha256", "size", "verified_at", "network", "view_url"} and p["blob_id"] == BLOB
         assert p["view_url"] == f"https://aggregator.walrus-testnet.walrus.space/v1/blobs/{BLOB}"
 
 
@@ -965,7 +966,7 @@ def test_the_public_proofs_list_only_released_milestones_and_needs_no_key(client
     b = r.json()
     assert b["address"] == ESC and b["business"] == "ceedebooks" and b["chain_ok"] is True
     assert [p["milestone"] for p in b["proofs"]] == [2]
-    assert set(b["proofs"][0]) == {"milestone", "blob_id", "sha256", "size", "verified_at", "view_url"} and b["proofs"][0]["blob_id"] == "C" * 43
+    assert set(b["proofs"][0]) == {"milestone", "blob_id", "sha256", "size", "verified_at", "network", "view_url"} and b["proofs"][0]["blob_id"] == "C" * 43
     assert client.get(f"/escrows/{ESC.upper().replace('0X', '0x')}/proofs").status_code == 200
     assert client.get("/escrows/0x" + "00" * 20 + "/proofs").status_code == 404
     assert client.get("/escrows/nope/proofs").status_code == 422
@@ -1000,3 +1001,43 @@ def test_proof_rows_filed_under_another_business_are_not_shown_for_an_escrow_of_
     _proof_row(eid2, 2, blob="D" * 43, sha="2" * 64, business=2)           # its own row is shown
     assert [p["blob_id"] for p in client.get(f"/escrows/{esc2_address}/proofs").json()["proofs"]] == ["D" * 43]
     assert [p["index"] for p in client.get(f"/admin/escrows/{eid2}", headers=h2).json()["proofs"]] == [2]
+
+
+# ---- v1.3.4.5: the network of a proof is part of the evidence
+
+def test_the_network_is_part_of_the_evidence_hash():
+    from agent import evidence
+    base = {"facts": MERGED, "evidence_hash": evidence.evidence_hash(MERGED)}
+    on_test, on_main = (evidence.with_proof(base, {**WALRUS, "network": n}) for n in ("testnet", "mainnet"))
+    assert on_test["evidence_hash"] != on_main["evidence_hash"]        # the same blob on the other network is other evidence
+
+
+def test_the_reasoning_names_the_network_of_the_blob():
+    a = escrow_release.assess(snap(), 0, {**MERGED, "walrus": {**WALRUS, "network": "mainnet"}}, BIZ)
+    t = escrow_release.reasoning_text(ESC, 0, snap(), a, {**MERGED, "walrus": {**WALRUS, "network": "mainnet"}}, "0x" + "ab" * 32)
+    assert f"Deliverable proof: Walrus mainnet blob {BLOB}" in t
+    old = {k: v for k, v in WALRUS.items() if k != "network"}          # a proof read before v1.3.4.5 carries no network
+    t = escrow_release.reasoning_text(ESC, 0, snap(), a, {**MERGED, "walrus": old}, "0x" + "ab" * 32)
+    assert f"Deliverable proof: Walrus testnet blob {BLOB}" in t
+
+
+def test_the_dry_run_reads_a_mainnet_proof_from_the_mainnet_aggregator(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    assert asyncio.run(models.set_milestone_proof(1, eid, 0, 1, BLOB, SHA, len(CONTENT), "mainnet")) == "ok"
+    AGGREGATOR.update(blobs={}, mainnet_blobs={BLOB: CONTENT})         # the file is on mainnet only
+    sent = _github(monkeypatch)
+    b = _dry(client, h, eid).json()
+    assert b["verdict"] == "release" and b["facts"]["walrus"] == {**WALRUS, "network": "mainnet"}
+    assert sent.count(f"https://aggregator.walrus-mainnet.walrus.space/v1/blobs/{BLOB}") == 1
+    assert not any("walrus-testnet" in u for u in sent)
+    assert wire.calls == [] and _audit() == []
+
+
+def test_a_mainnet_proof_whose_blob_is_only_on_testnet_decides_nothing(client, monkeypatch):
+    h, eid, esc, wire = _setup(client, monkeypatch, proof=False)
+    assert asyncio.run(models.set_milestone_proof(1, eid, 0, 1, BLOB, SHA, len(CONTENT), "mainnet")) == "ok"
+    AGGREGATOR.update(blobs={BLOB: CONTENT}, mainnet_blobs={})         # the same bytes exist on testnet, which does not count here
+    _github(monkeypatch)
+    r = _dry(client, h, eid)
+    assert r.status_code == 502 and "Walrus could not be read" in r.json()["detail"]
+    assert wire.calls == [] and _audit() == []
