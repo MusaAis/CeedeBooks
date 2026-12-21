@@ -8,6 +8,8 @@ Everything runs on Arc Testnet with test USDC. Two businesses exist and both are
 
 ## Latest releases
 
+**v2.0.0**: the first piece of the redesign. A shared front-end layer (`shared/`: configuration, interface helpers, one API client, wallet access, one stylesheet and self-hosted fonts) and a shared set of nginx security headers. No page uses it yet, so nothing changes on the live hosts. Tested: 27 Node checks and a headless-browser run at phone and desktop width under the production CSP.
+
 **v1.3.4.6** (documents only): the note that the server went back to the Canteen RPC endpoint on Dec 7 is in the changelog and the Dec 6 record.
 
 **v1.3.4.5**: a Walrus proof names its network, testnet or mainnet. The server reads that network's aggregator (host set in its configuration), records the network with the proof and hashes it into the evidence; the portal, the admin site and the proof page show it and link to the right aggregator. Tested, and run live on Dec 12: a Walrus mainnet blob was uploaded, read back and recorded as the proof of a milestone, and the agent released it on the Arc Testnet escrow ([record](rollouts/2026-12-12-walrus-mainnet-live.md)).

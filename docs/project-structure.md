@@ -99,7 +99,14 @@ ceedebooks/
 │   ├── DEPLOY.md           # server steps, one upgrade section per release
 │   ├── ceedebooks-api.service
 │   ├── ceedebooks-health.service, ceedebooks-health.timer   # the health watch, every 10 minutes
-│   └── nginx-api.conf, nginx-site.conf, nginx-admin.conf, nginx-portal.conf
+│   ├── nginx-api.conf, nginx-site.conf, nginx-admin.conf, nginx-portal.conf
+│   └── nginx/snippets/security.conf   # the shared response headers (v2.0.0; no live config includes it yet)
+├── shared/                 # the shared front-end layer (v2.0.0); no page uses it yet
+│   ├── config.js, ui.js, api.js, web3.js   # hosts and chain, interface helpers, API client, wallet access
+│   ├── brand.css           # tokens, base and components, same colours and type as today
+│   ├── shared.test.js
+│   ├── fonts/              # Bricolage Grotesque and JetBrains Mono as woff2, with their licences
+│   └── brand/              # logo, favicon and touch icon, one copy
 ├── contracts/
 │   ├── BudgetEnforcer.sol      # v1, deployed (original business)
 │   ├── BudgetEnforcerV2.sol    # multi-business version, created by the factory

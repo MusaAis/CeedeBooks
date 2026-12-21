@@ -63,6 +63,10 @@ Reviewing applications: the admin site has an **Applications** tab. Accepting on
 The portal loads its typeface (Bricolage Grotesque, the same as the proof page) from Google Fonts, so its Content-Security-Policy allows `fonts.googleapis.com` and `fonts.gstatic.com`. If you set the portal up before that line existed, update the live config in place (do not copy the repo file over it: certbot has edited the live one):
 `sudo sed -i "s#style-src 'self'; img-src#style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src#" /etc/nginx/sites-available/ceedebooks-portal && sudo nginx -t && sudo systemctl reload nginx`
 
+## Upgrading to v2.0.0 (new files only; nothing to deploy)
+
+The `shared/` directory and `deploy/nginx/snippets/security.conf` are new and no live page or nginx config uses them yet, so nothing is copied to a web root and nothing restarts. `git pull` is enough. The first host to use them comes with v2.0.0.1.
+
 ## Upgrading to v1.3.4.6 (docs only)
 
 Nothing to deploy. `git pull` is enough.

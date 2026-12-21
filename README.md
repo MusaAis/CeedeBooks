@@ -46,7 +46,7 @@ What this does not do: the escrow contract cannot read Walrus, so the check is m
 | Vendor portal and business registration | [portal.ceedebooks.xyz](https://portal.ceedebooks.xyz), [registration](https://portal.ceedebooks.xyz/business.html) |
 | Walrus milestone proofs | on the [proof page](https://ceedebooks.xyz) (Milestone escrows section), recorded from the vendor portal |
 | Agent manifest | [`/.well-known/agent.json`](https://api.ceedebooks.xyz/.well-known/agent.json) |
-| Status | **v1.3.4.6**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
+| Status | **v2.0.0**, running on Arc Testnet with test USDC. Details: [status](docs/status.md) |
 
 Everything runs on testnet with test USDC. The limits are in the [trust model](docs/trust-model.md).
 
@@ -68,7 +68,7 @@ No wallet needed.
 |---|---|
 | Foundry tests | 111 passing |
 | Python tests | 905 passing |
-| Node suites | 6 runs passing, CI on every push |
+| Node suites | 7 runs passing, CI on every push |
 | Live payment, Arc Testnet | 2.20 USDC, verified on-chain: [evidence](docs/evidence.md) |
 | Contract refusal, Arc Testnet | an unapproved vendor refused, anchored on-chain: [record](docs/rollouts/2026-10-15-red-team.md) |
 | Milestone escrow, Arc Testnet | 0.1 USDC released by the agent, 0.5 USDC by the approver: [record](docs/rollouts/2026-10-28-escrow-release-live.md) |
